@@ -58,10 +58,12 @@ function AppStack() {
         headerShadowVisible: false,
         headerTitleStyle: { fontWeight: '600' },
         contentStyle: { backgroundColor: theme.bg },
-        headerRight: () => (route.name === 'settings' ? null : <SettingsHeaderButton />),
+        headerRight: () =>
+          route.name === 'settings' || route.name === 'support' ? null : <SettingsHeaderButton />,
       })}
     >
       <Stack.Screen name="(tabs)" options={{ headerShown: false, title: text.back }} />
+      <Stack.Screen name="support" options={{ title: text.supportTitle, headerBackTitle: text.back }} />
     </Stack>
   );
 }

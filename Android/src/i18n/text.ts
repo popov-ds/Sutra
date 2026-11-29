@@ -149,7 +149,18 @@ export type AppText = {
   proCloudSyncWarning: string;
   proCloudSyncWarnDontShowAgain: string;
   dialogClose: string;
+  ok: string;
   supportContact: string;
+  supportTitle: string;
+  supportHint: string;
+  supportEmailLabel: string;
+  supportSubjectLabel: string;
+  supportMessageLabel: string;
+  supportSubmit: string;
+  supportSent: string;
+  supportErrEmail: string;
+  supportErrMessage: string;
+  supportErrNetwork: string;
   enableProDev: string;
   downgradeFreeDev: string;
   adPlaceholder: string;
@@ -312,7 +323,19 @@ const RU: AppText = {
     'Внимание! У вас активен тариф Pro, но не подключена облачная синхронизация. Получите доступ к облаку и обеспечьте сохранность данных.',
   proCloudSyncWarnDontShowAgain: 'Больше не показывать',
   dialogClose: 'Закрыть',
+  ok: 'OK',
   supportContact: 'Поддержка',
+  supportTitle: 'Обращение в поддержку',
+  supportHint: 'Мы ответим на указанный email.',
+  supportEmailLabel: 'Email *',
+  supportSubjectLabel: 'Тема',
+  supportMessageLabel: 'Сообщение *',
+  supportSubmit: 'Отправить',
+  supportSent:
+    'Запрос в поддержку отправлен. Вам придет ответ на указанный адрес электронной почты.',
+  supportErrEmail: 'Укажите корректный email.',
+  supportErrMessage: 'Введите текст сообщения.',
+  supportErrNetwork: 'Не удалось отправить. Попробуйте позже.',
   enableProDev: 'DEV: включить Pro',
   downgradeFreeDev: 'DEV: вернуть Free',
   adPlaceholder: 'Реклама РСЯ',
@@ -533,7 +556,19 @@ const EN: AppText = {
     'Attention! You have an active Pro plan, but cloud sync is not connected. Sign in to the cloud to keep your data safe.',
   proCloudSyncWarnDontShowAgain: "Don't show again",
   dialogClose: 'Close',
+  ok: 'OK',
   supportContact: 'Support',
+  supportTitle: 'Contact support',
+  supportHint: 'We will reply to your email.',
+  supportEmailLabel: 'Email *',
+  supportSubjectLabel: 'Subject',
+  supportMessageLabel: 'Message *',
+  supportSubmit: 'Send',
+  supportSent:
+    'Your support request has been sent. We will reply to the email address you provided.',
+  supportErrEmail: 'Enter a valid email.',
+  supportErrMessage: 'Enter a message.',
+  supportErrNetwork: 'Could not send. Please try again later.',
   enableProDev: 'DEV: enable Pro',
   downgradeFreeDev: 'DEV: switch to Free',
   adPlaceholder: 'RSYA ad',

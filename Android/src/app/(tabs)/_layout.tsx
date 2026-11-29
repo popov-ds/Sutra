@@ -1,17 +1,17 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
-import { Pressable, StyleSheet, Text, View, Linking } from 'react-native';
+import type { ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, type StyleProp, View, type ViewStyle } from 'react-native';
 
-import { useLanguage, useStrings } from '@/i18n/LanguageProvider';
-import { supportFormUrl } from '@/lib/supportLinks';
+import { useStrings } from '@/i18n/LanguageProvider';
 import { ProCloudSyncWarningGate } from '@/ui/ProCloudSyncWarningGate';
+import { SupportTabIcon } from '@/ui/icons/SupportTabIcon';
 import { SettingsHeaderButton } from '@/ui/SettingsHeaderButton';
 import { theme } from '@/ui/theme';
 
 export default function TabLayout() {
   const text = useStrings();
-  const { language } = useLanguage();
 
   return (
     <>
@@ -29,15 +29,18 @@ export default function TabLayout() {
         tabBarItemStyle: styles.tabBarItem,
         tabBarStyle: styles.tabBar,
         safeAreaInsets: { bottom: 0, top: 0, left: 0, right: 0 },
-        tabBarIcon: ({ color, focused }) => (
-          <View style={[styles.iconWrap, focused && styles.iconWrapOn]}>
-            <MaterialCommunityIcons
-              name={tabIcon(route.name)}
-              size={TAB_ICON}
-              color={typeof color === 'string' ? color : theme.ink}
-            />
-          </View>
-        ),
+        tabBarIcon: ({ color, focused }) => {
+          const tint = typeof color === 'string' ? color : theme.ink;
+          return (
+            <View style={[styles.iconWrap, focused && styles.iconWrapOn]}>
+              {route.name === 'support-tab' ? (
+                <SupportTabIcon size={TAB_ICON} focused={focused} />
+              ) : (
+                <MaterialCommunityIcons name={tabIcon(route.name)} size={TAB_ICON} color={tint} />
+              )}
+            </View>
+          );
+        },
         sceneStyle: { backgroundColor: theme.bg },
       })}
     >
@@ -56,14 +59,10 @@ export default function TabLayout() {
       />
       <Tabs.Screen name="directories" options={{ title: text.directories, headerShown: false }} />
       <Tabs.Screen
-        name="support"
-        options={{ title: text.supportContact }}
-        listeners={{
-          tabPress: (e) => {
-            e.preventDefault();
-            void Linking.openURL(supportFormUrl(language));
-            router.navigate('/(tabs)/' as Href);
-          },
+        name="support-tab"
+        options={{
+          title: text.supportContact,
+          tabBarButton: SupportTabBarButton,
         }}
       />
     </Tabs>
@@ -72,10 +71,33 @@ export default function TabLayout() {
 }
 
 function tabIcon(routeName: string): keyof typeof MaterialCommunityIcons.glyphMap {
-  if (routeName === 'support') return 'comment-outline';
   if (routeName === 'directories') return 'book-open-variant';
   if (routeName === 'clients') return 'account-group';
   return 'calendar-month';
+}
+
+type SupportTabBarButtonProps = {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
+  accessibilityState?: { selected?: boolean };
+  testID?: string;
+};
+
+/** Не переключаем вкладку — только push /support поверх текущей. */
+function SupportTabBarButton(props: SupportTabBarButtonProps) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={props.accessibilityState}
+      accessibilityLabel={props.accessibilityLabel}
+      testID={props.testID}
+      onPress={() => router.push('/support' as Href)}
+      style={props.style}
+    >
+      {props.children}
+    </Pressable>
+  );
 }
 
 function HeaderLink({ href, label }: { href: Href; label: string }) {

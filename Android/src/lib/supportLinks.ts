@@ -24,3 +24,8 @@ export function supportFormUrl(language: AppLanguage): string {
   });
   return `${base}/?${params.toString()}`;
 }
+
+export function supportTicketsApiUrl(): string {
+  const base = supportBaseUrl();
+  return `${base}/api/tickets`;
+}
