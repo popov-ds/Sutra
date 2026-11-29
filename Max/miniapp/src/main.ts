@@ -11,6 +11,7 @@ import {
 import { setAppLanguage } from "./localeContext.js";
 import { type AppLanguage, strings, type UiStrings } from "./i18n.js";
 import { deferRenderUntilBlur } from "./ui/editingGuard.js";
+import { captureScrollPositions, restoreScrollPositions } from "./ui/scrollPreserve.js";
 import { setPrimaryTabsVisible, setScreenLoading } from "./ui/loadingScreen.js";
 import {
   showProCloudSyncWarningIfNeeded,
@@ -135,6 +136,7 @@ async function syncProfileFromServer(): Promise<void> {
 }
 
 async function renderScreen(): Promise<void> {
+  const scrollBefore = captureScrollPositions(screen);
   screen.classList.remove("screen--loading");
   setNavHighlight();
 
@@ -215,6 +217,8 @@ async function renderScreen(): Promise<void> {
       el.setSelectionRange(len, len);
     }
     refocusClientSearch = false;
+  } else {
+    restoreScrollPositions(screen, scrollBefore);
   }
 }
 

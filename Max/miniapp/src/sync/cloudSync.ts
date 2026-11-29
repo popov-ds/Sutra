@@ -126,7 +126,8 @@ export async function runCloudSync(supabase: SupabaseClient): Promise<CloudSyncR
   const row = db.exec(`SELECT COUNT(*) AS c FROM clients WHERE deleted_at IS NULL`)[0]?.values[0]?.[0];
   const clients = typeof row === "number" ? row : Number(row ?? 0);
 
-  if (pushed > 0 || applied > 0) emitDataChanged();
+  // Только pull меняет то, что уже на экране; push не требует полного renderScreen (иначе сбивается скролл).
+  if (applied > 0) emitDataChanged();
 
   return { clients, pushed, pulled: applied };
 }
