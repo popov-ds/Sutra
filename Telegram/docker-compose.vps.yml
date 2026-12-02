@@ -1,0 +1,48 @@
+# VPS: /opt/SutraTelegramBot. Postgres 127.0.0.1:55436, HTTP bot 127.0.0.1:18084 (18082 занят solver)
+# Запуск на сервере: docker compose -f docker-compose.vps.yml up -d --build
+
+name: sutratelegrambot
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sutra
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sutra}
+      POSTGRES_DB: sutra_telegram_bot
+    ports:
+      - "127.0.0.1:55436:5432"
+    volumes:
+      - sutratelegram_pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sutra -d sutra_telegram_bot"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  bot:
+    build: .
+    command: npm run start:bot
+    network_mode: host
+    env_file: .env
+    environment:
+      NODE_OPTIONS: "--use-system-ca"
+      HTTP_PORT: 18084
+      HTTP_BIND: 127.0.0.1
+      DATA_DIR: /data
+      DATABASE_URL: postgresql://sutra:${POSTGRES_PASSWORD:-sutra}@127.0.0.1:55436/sutra_telegram_bot
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://sutra.telegram.dreamer-soft.pro}
+      BOT_TOKEN: ${BOT_TOKEN}
+      PROMO_CODES: ${PROMO_CODES:-}
+    volumes:
+      - sutratelegram_data:/data
+      # Mini App в образе (npm run build в Dockerfile). Не монтировать пустой ./dist — иначе 404.
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  sutratelegram_data:
+  sutratelegram_pgdata:

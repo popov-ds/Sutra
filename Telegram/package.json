@@ -1,0 +1,31 @@
+{
+  "name": "sutra-telegram",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:bot": "tsx watch src/bot/index.ts",
+    "start:bot": "node dist/bot/index.js",
+    "build": "tsc -p tsconfig.json && npm run build:miniapp",
+    "build:miniapp": "vite build -c miniapp/vite.config.ts",
+    "dev:miniapp": "vite -c miniapp/vite.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p miniapp/tsconfig.json --noEmit",
+    "db:migrate": "tsx src/db/migrate.ts"
+  },
+  "dependencies": {
+    "@fontsource/material-symbols-outlined": "^5.3.9",
+    "@supabase/supabase-js": "^2.119.0",
+    "@telegram-apps/init-data-node": "^2.0.10",
+    "dotenv": "^16.4.7",
+    "grammy": "^1.35.0",
+    "pg": "^8.16.3",
+    "sql.js": "^1.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.15.5",
+    "@types/sql.js": "^1.16.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}
