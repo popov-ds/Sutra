@@ -3,7 +3,11 @@ import { dbEnabled } from "../db/pool.js";
 import { getPool } from "../db/pool.js";
 import { sendMessage } from "../max/client.js";
 
-type LatestNotification = { id: string; message: string };
+type LatestNotification = {
+  id: string;
+  message: string;
+  planStartsWith: string | null;
+};
 
 type UserRow = {
   id: string;
@@ -18,33 +22,85 @@ function pickLocalizedText(message: string, language: string): string {
   return text.trim();
 }
 
-async function loadLatestNotification(): Promise<LatestNotification | null> {
-  const res = await getPool().query<LatestNotification>(
-    `SELECT id::text, message FROM notifications ORDER BY id DESC LIMIT 1`,
-  );
-  return res.rows[0] ?? null;
+function normalizePlanFilter(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim() ?? "";
+  return trimmed === "" ? null : trimmed;
 }
 
-async function loadUsersBehindNotification(maxId: bigint): Promise<UserRow[]> {
+async function loadLatestNotification(): Promise<LatestNotification | null> {
+  const res = await getPool().query<{
+    id: string;
+    message: string;
+    plan_starts_with: string | null;
+  }>(
+    `SELECT id::text, message, plan_starts_with FROM notifications ORDER BY id DESC LIMIT 1`,
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    message: row.message,
+    planStartsWith: row.plan_starts_with,
+  };
+}
+
+async function loadUsersBehindNotification(maxId: bigint, planStartsWith: string | null): Promise<UserRow[]> {
+  const filter = normalizePlanFilter(planStartsWith);
+  const baseFrom = `FROM users u
+     LEFT JOIN settings s ON s.user_id = u.id
+     LEFT JOIN notified_users n ON n.user_id = u.id
+     WHERE (n.last_notification_id IS NULL OR n.last_notification_id < $1::bigint)`;
+
+  if (!filter) {
+    const res = await getPool().query<UserRow>(
+      `SELECT u.id::text, u.max_user_id::text, COALESCE(s.language, 'ru') AS language
+       ${baseFrom}
+       ORDER BY u.id`,
+      [maxId.toString()],
+    );
+    return res.rows;
+  }
+
+  if (filter.toLowerCase() === "free") {
+    const res = await getPool().query<UserRow>(
+      `SELECT u.id::text, u.max_user_id::text, COALESCE(s.language, 'ru') AS language
+       ${baseFrom}
+         AND NOT EXISTS (
+           SELECT 1 FROM subscriptions sub
+           WHERE sub.user_id = u.id AND sub.expires_at > now()
+         )
+       ORDER BY u.id`,
+      [maxId.toString()],
+    );
+    return res.rows;
+  }
+
   const res = await getPool().query<UserRow>(
     `SELECT u.id::text, u.max_user_id::text, COALESCE(s.language, 'ru') AS language
-     FROM users u
-     LEFT JOIN settings s ON s.user_id = u.id
-     WHERE u.last_notification_id IS NULL OR u.last_notification_id < $1::bigint
+     ${baseFrom}
+       AND EXISTS (
+         SELECT 1 FROM subscriptions sub
+         WHERE sub.user_id = u.id
+           AND sub.expires_at > now()
+           AND lower(sub.plan) LIKE lower($2) || '%'
+       )
      ORDER BY u.id`,
-    [maxId.toString()],
+    [maxId.toString(), filter],
   );
   return res.rows;
 }
 
 async function markUserNotified(userId: string, maxId: bigint): Promise<void> {
   await getPool().query(
-    `UPDATE users SET last_notification_id = $1::bigint, updated_at = now() WHERE id = $2::bigint`,
+    `INSERT INTO notified_users (user_id, last_notification_id, updated_at)
+     VALUES ($2::bigint, $1::bigint, now())
+     ON CONFLICT (user_id) DO UPDATE
+     SET last_notification_id = EXCLUDED.last_notification_id, updated_at = now()`,
     [maxId.toString(), userId],
   );
 }
 
-/** После старта: разослать последнее уведомление тем, у кого last_notification_id < max(id). */
+/** После старта: разослать последнее уведомление по фильтру plan_starts_with. */
 export async function dispatchPendingNotifications(): Promise<void> {
   if (!dbEnabled()) return;
 
@@ -55,13 +111,15 @@ export async function dispatchPendingNotifications(): Promise<void> {
   }
 
   const maxId = BigInt(latest.id);
-  const users = await loadUsersBehindNotification(maxId);
+  const planFilter = normalizePlanFilter(latest.planStartsWith);
+  const users = await loadUsersBehindNotification(maxId, planFilter);
   if (users.length === 0) {
     console.log(`notifications: все пользователи уже на id=${maxId}`);
     return;
   }
 
-  console.log(`notifications: id=${maxId}, к отправке ${users.length} пользователей`);
+  const audience = planFilter ?? "all";
+  console.log(`notifications: id=${maxId}, аудитория=${audience}, к отправке ${users.length} пользователей`);
 
   let sent = 0;
   let markedOnly = 0;

@@ -9,6 +9,7 @@ BEGIN
   CREATE TABLE notifications (
     id BIGSERIAL PRIMARY KEY,
     message TEXT NOT NULL,
+    plan_starts_with VARCHAR(30),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   );
@@ -16,6 +17,12 @@ BEGIN
   CREATE TABLE users (
     id BIGSERIAL PRIMARY KEY,
     max_user_id BIGINT NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  );
+
+  CREATE TABLE notified_users (
+    user_id BIGINT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
     last_notification_id BIGINT REFERENCES notifications (id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

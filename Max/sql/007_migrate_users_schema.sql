@@ -11,7 +11,6 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE TABLE IF NOT EXISTS users (
   id BIGSERIAL PRIMARY KEY,
   max_user_id BIGINT NOT NULL UNIQUE,
-  last_notification_id BIGINT REFERENCES notifications (id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

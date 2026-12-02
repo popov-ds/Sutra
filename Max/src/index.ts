@@ -8,6 +8,7 @@ import { maxApi } from "./max/client.js";
 import { runPolling } from "./bot/poll.js";
 import { dispatchPendingNotifications } from "./services/notificationDispatch.js";
 import { startMorningDigestScheduler } from "./services/morningDigestScheduler.js";
+import { startNotificationPollScheduler } from "./services/notificationPollScheduler.js";
 
 async function main(): Promise<void> {
   assertBotReady();
@@ -32,9 +33,11 @@ async function main(): Promise<void> {
   if (dbEnabled()) {
     try {
       await dispatchPendingNotifications();
+      console.log("notifications: рассылка при старте");
     } catch (err) {
-      console.error("notifications dispatch:", err);
+      console.error("notifications startup:", err);
     }
+    startNotificationPollScheduler();
     startMorningDigestScheduler();
   }
 

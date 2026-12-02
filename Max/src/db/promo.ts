@@ -59,7 +59,7 @@ export async function redeemPromoCode(maxUserId: number, rawCode: string): Promi
   try {
     await client.query("BEGIN");
     await ensureBotUser(maxUserId, "ru", client);
-    const { expiresAt } = await grantProDays(maxUserId, days, "promo", externalId, client);
+    const { expiresAt } = await grantProDays(maxUserId, days, "promo", externalId, client, "promo");
     await client.query(
       `INSERT INTO promo_redemptions (user_id, code)
        VALUES ((SELECT id FROM users WHERE max_user_id = $1), $2)`,

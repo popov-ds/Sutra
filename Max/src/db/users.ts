@@ -34,8 +34,8 @@ export async function ensureBotUser(
   client?: PoolClient,
 ): Promise<void> {
   await db(client).query(
-    `INSERT INTO users (max_user_id, last_notification_id)
-     SELECT $1, (SELECT MAX(id) FROM notifications)
+    `INSERT INTO users (max_user_id)
+     VALUES ($1)
      ON CONFLICT (max_user_id) DO NOTHING`,
     [maxUserId],
   );
@@ -46,6 +46,10 @@ export async function ensureBotUser(
      VALUES ($1, $2)
      ON CONFLICT (user_id) DO NOTHING`,
     [userId, defaultLanguage],
+  );
+  await db(client).query(
+    `INSERT INTO notified_users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
+    [userId],
   );
 }
 

@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import type { ProPlanId } from "../domain/billingPlans.js";
-import { PLAN_DAYS } from "../domain/billingPlans.js";
+import { PLAN_DAYS, planIdForGrantDays } from "../domain/billingPlans.js";
 import { getPool } from "./pool.js";
 import { ensureBotUser } from "./users.js";
 
@@ -50,8 +50,8 @@ export async function activatePro(
     const expiresAt = new Date(base.getTime() + days * 86400000);
     await client.query(
       `INSERT INTO subscriptions (user_id, plan, provider, external_payment_id, expires_at)
-       VALUES (${userIdByMaxSql}, 'pro', $2, $3, $4)`,
-      [maxUserId, provider, externalPaymentId, expiresAt.toISOString()],
+       VALUES (${userIdByMaxSql}, $2, $3, $4, $5)`,
+      [maxUserId, plan, provider, externalPaymentId, expiresAt.toISOString()],
     );
     await client.query("COMMIT");
     return { expiresAt, alreadyProcessed: false };
@@ -69,6 +69,7 @@ export async function grantProDays(
   provider: SubscriptionProvider,
   externalPaymentId: string | null,
   existingClient?: PoolClient,
+  planLabel?: string,
 ): Promise<{ expiresAt: Date }> {
   if (days <= 0) throw new Error("days must be positive");
   const pool = getPool();
@@ -86,10 +87,11 @@ export async function grantProDays(
     const base =
       cur.rows[0]?.e && new Date(cur.rows[0].e) > now ? new Date(cur.rows[0].e) : now;
     const expiresAt = new Date(base.getTime() + days * 86400000);
+    const plan = planLabel?.trim() || planIdForGrantDays(days);
     await client.query(
       `INSERT INTO subscriptions (user_id, plan, provider, external_payment_id, expires_at)
-       VALUES (${userIdByMaxSql}, 'pro', $2, $3, $4)`,
-      [maxUserId, provider, externalPaymentId, expiresAt.toISOString()],
+       VALUES (${userIdByMaxSql}, $2, $3, $4, $5)`,
+      [maxUserId, plan, provider, externalPaymentId, expiresAt.toISOString()],
     );
     if (own) await client.query("COMMIT");
     return { expiresAt };
