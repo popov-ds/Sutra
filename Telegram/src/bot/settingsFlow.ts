@@ -30,7 +30,6 @@ export async function sendSettingsMain(target: MessageTarget, lang?: AppLanguage
     const t = strings(l);
     await sendInline(target, t.settings, [
       [{ type: "callback", text: t.btnLanguage, payload: "sutra:set:lang" }],
-      [{ type: "callback", text: t.btnBack, payload: "sutra:set:back" }],
     ]);
   } catch (err) {
     const l = lang ?? "ru";

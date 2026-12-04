@@ -57,7 +57,6 @@ function proSubmenuRows(
   if (options.showPromo) {
     rows.push(...proPromoButtons(lang));
   }
-  rows.push([{ type: "callback", text: t.btnBack, payload: PRO_BACK_PAYLOAD }]);
   return rows;
 }
 
@@ -101,7 +100,7 @@ export async function handleProCallback(target: MessageTarget, payload: string):
   const lang = (await getBotUser(userId))?.language ?? "ru";
   const t = strings(lang);
   if (payload === PRO_BACK_PAYLOAD) {
-    await sendBotMenu(target, t.menuRestored, lang);
+    await showProInfo(target, lang);
     return;
   }
   console.warn("pro: unknown payload", payload);
