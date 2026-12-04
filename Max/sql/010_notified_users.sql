@@ -2,7 +2,7 @@
 
 CREATE TABLE IF NOT EXISTS notified_users (
   user_id BIGINT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
-  last_notification_id BIGINT REFERENCES notifications (id),
+  last_notification_id BIGINT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
