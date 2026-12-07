@@ -2,7 +2,8 @@ import "../styles.css";
 import type { MeResponse } from "./api.js";
 import { fetchMe } from "./api.js";
 import { subscribeData } from "./data/events.js";
-import { getLocalDb, persistDb } from "./db/localDb.js";
+import { persistDb } from "./db/localDb.js";
+import { ensureLocalDbReady, tryRecoverCorruptLocalDbFromCloud } from "./db/localDbStartup.js";
 import {
   dirViewToDataset,
   type DirScreen,
@@ -17,6 +18,7 @@ import {
   showProCloudSyncWarningIfNeeded,
   updateCloudTabWarningStyle,
 } from "./ui/proCloudSyncWarning.js";
+import { showStartupFailure } from "./ui/startupFailure.js";
 import { initTelegramWebApp } from "./tgBridge.js";
 import { reportLocalClientCount } from "./reportLocalStats.js";
 import { configureProSync } from "./sync/proSync.js";
@@ -31,6 +33,8 @@ let t: UiStrings = strings("ru");
 type PrimaryTab = "today" | "clients" | "directories" | "cloud";
 
 let me: MeResponse;
+let profileLanguage: AppLanguage | undefined;
+let startupRetriedAfterCloudRecovery = false;
 let primary: PrimaryTab = "today";
 let todayState: TodayViewState = { day: todayIso() };
 let clientQuery = "";
@@ -248,25 +252,12 @@ async function showPrimary(tab: PrimaryTab): Promise<void> {
   await renderScreen();
 }
 
-async function main(): Promise<void> {
-  initTelegramWebApp();
-  setPrimaryTabsVisible(false);
-  setScreenLoading(screen, "ru");
+let crmUiBound = false;
 
-  me = await fetchMe();
-  applyLocale(me.language);
-  syncCloudTabVisibility(me);
-  await getLocalDb();
-  void reportLocalClientCount();
-
-  await refreshCloudSession(me, (email) => {
-    cloudUi = { ...cloudUi, signedInEmail: email };
-    refreshProSyncContext();
-  });
-  refreshProSyncContext();
-
+function bindCrmUiOnce(): void {
+  if (crmUiBound) return;
+  crmUiBound = true;
   subscribeData(refreshCrmFromDataEvent);
-
   document.querySelectorAll("[data-primary]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tab = (btn as HTMLElement).dataset.primary as PrimaryTab;
@@ -274,12 +265,6 @@ async function main(): Promise<void> {
       void showPrimary(tab);
     });
   });
-
-  await renderScreen();
-  setPrimaryTabsVisible(true);
-  updateCloudTabWarningStyle(me, cloudUi.signedInEmail);
-  await showProCloudSyncWarningIfNeeded(t, me, cloudUi.signedInEmail);
-
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     void syncProfileFromServer()
@@ -291,7 +276,50 @@ async function main(): Promise<void> {
   });
 }
 
+async function runCrmBoot(): Promise<void> {
+  void reportLocalClientCount();
+  await refreshCloudSession(me, (email) => {
+    cloudUi = { ...cloudUi, signedInEmail: email };
+    refreshProSyncContext();
+  });
+  refreshProSyncContext();
+  bindCrmUiOnce();
+  await renderScreen();
+  setPrimaryTabsVisible(true);
+  updateCloudTabWarningStyle(me, cloudUi.signedInEmail);
+  await showProCloudSyncWarningIfNeeded(t, me, cloudUi.signedInEmail);
+}
+
+async function main(): Promise<void> {
+  initTelegramWebApp();
+  setPrimaryTabsVisible(false);
+  setScreenLoading(screen, "ru");
+
+  me = await fetchMe();
+  profileLanguage = me.language;
+  applyLocale(me.language);
+  syncCloudTabVisibility(me);
+  await ensureLocalDbReady(me);
+  await runCrmBoot();
+}
+
 main().catch((err) => {
-  screen.classList.remove("screen--loading");
-  screen.innerHTML = `<p class="muted">${strings("ru").cloudError(err)}</p>`;
+  void (async () => {
+    if (
+      !startupRetriedAfterCloudRecovery &&
+      me &&
+      (await tryRecoverCorruptLocalDbFromCloud(me, err))
+    ) {
+      startupRetriedAfterCloudRecovery = true;
+      try {
+        setScreenLoading(screen, profileLanguage ?? "ru");
+        await runCrmBoot();
+        return;
+      } catch (retryErr) {
+        showStartupFailure(screen, retryErr, profileLanguage);
+        return;
+      }
+    }
+    showStartupFailure(screen, err, profileLanguage);
+  })();
 });

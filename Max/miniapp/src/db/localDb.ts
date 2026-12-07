@@ -18,6 +18,7 @@ import {
   type ClientStatus,
 } from "../domain/validate.js";
 import { emitDataChanged } from "../data/events.js";
+import { LocalDbCorruptError } from "./localDbCorrupt.js";
 import { SCHEMA_SQL } from "./schema";
 
 const IDB_NAME = "sutra-max-sqlite";
@@ -34,6 +35,27 @@ LEFT JOIN products p ON p.id = pu.product_id AND p.deleted_at IS NULL
 WHERE t.deleted_at IS NULL AND c.deleted_at IS NULL`;
 
 let db: Database | null = null;
+
+export function resetInMemoryLocalDb(): void {
+  if (!db) return;
+  try {
+    db.close();
+  } catch {
+    /* ignore */
+  }
+  db = null;
+}
+
+/** Удалить снимок SQLite в IndexedDB (после этого при загрузке создаётся пустая БД). */
+export async function wipeLocalDbStorage(): Promise<void> {
+  resetInMemoryLocalDb();
+  await new Promise<void>((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(IDB_NAME);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error ?? new Error("idb_delete_failed"));
+    req.onblocked = () => resolve();
+  });
+}
 
 function openIdb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -73,8 +95,16 @@ export async function getLocalDb(): Promise<Database> {
     useOldExtensionFunctions: false,
   });
   const saved = await loadBytes();
-  db = saved ? new SQL.Database(saved) : new SQL.Database();
-  db.run(SCHEMA_SQL);
+  try {
+    db = saved ? new SQL.Database(saved) : new SQL.Database();
+    db.run(SCHEMA_SQL);
+  } catch (err) {
+    resetInMemoryLocalDb();
+    if (saved) {
+      throw new LocalDbCorruptError("local_db_corrupt", { cause: err });
+    }
+    throw err;
+  }
   if (!saved) await persistDb();
   return db;
 }

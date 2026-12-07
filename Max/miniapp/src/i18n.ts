@@ -269,6 +269,16 @@ function buildCatalog(lang: AppLanguage) {
     loading: isEn ? "Loading…" : "Загрузка…",
     openFromMax: isEn ? "Open the app from the MAX bot chat" : "Откройте приложение из чата с ботом MAX",
     profileFailed: isEn ? "Could not load profile" : "Не удалось получить профиль",
+    localDbCorruptMessage: isEn
+      ? "The local database on this device is damaged and cannot be opened."
+      : "Локальная база на этом устройстве повреждена и не открывается.",
+    localDbCorruptHint: isEn
+      ? "If you use Pro cloud sync, sign in after creating a new database and tap Sync to restore your data."
+      : "Если у вас Pro и подключено облако — после создания новой базы войдите в облако и нажмите «Синхронизировать», чтобы вернуть данные.",
+    localDbCreateNew: isEn ? "Create new database" : "Создать новую базу",
+    localDbResetFailed: isEn
+      ? "Could not reset storage. Close the app completely and try again."
+      : "Не удалось очистить хранилище. Полностью закройте приложение и попробуйте снова.",
     navSections: isEn ? "CRM sections" : "Разделы CRM",
     proCloudSyncWarning: isEn
       ? "Attention! You have an active Pro plan, but cloud sync is not connected. Sign in to the cloud to keep your data safe."

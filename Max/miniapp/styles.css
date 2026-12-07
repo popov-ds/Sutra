@@ -321,6 +321,15 @@ input.input--placeholder-muted::placeholder {
   cursor: pointer;
 }
 
+.local-db-recovery {
+  margin-top: 12px;
+}
+
+.local-db-recovery__detail {
+  font-size: 0.85rem;
+  word-break: break-word;
+}
+
 .btn-danger {
   border: none;
   background: #fce8e6;
