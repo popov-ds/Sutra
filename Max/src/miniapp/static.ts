@@ -11,18 +11,23 @@ const MIME: Record<string, string> = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
 };
 
-export function miniAppDistDir(): string {
-  return path.join(process.cwd(), "dist", "miniapp-web");
-}
-
-export async function serveMiniApp(res: http.ServerResponse, urlPath: string): Promise<void> {
-  const base = miniAppDistDir();
+async function serveStaticDir(
+  res: http.ServerResponse,
+  base: string,
+  urlPath: string,
+  mount: string,
+  notFoundMessage: string,
+): Promise<void> {
   const rel =
-    urlPath === "/miniapp" || urlPath === "/miniapp/"
+    urlPath === mount || urlPath === `${mount}/`
       ? "index.html"
-      : urlPath.replace(/^\/miniapp\/?/, "") || "index.html";
+      : urlPath.replace(new RegExp(`^${mount}/?`), "") || "index.html";
   const file = path.normalize(path.join(base, rel));
   if (!file.startsWith(base)) {
     res.writeHead(403);
@@ -38,10 +43,32 @@ export async function serveMiniApp(res: http.ServerResponse, urlPath: string): P
   }
   if (!fs.existsSync(target)) {
     res.writeHead(404);
-    res.end("Mini App not built. Run: npm run build:miniapp");
+    res.end(notFoundMessage);
     return;
   }
   const ext = path.extname(target);
   res.writeHead(200, { "Content-Type": MIME[ext] ?? "application/octet-stream" });
   fs.createReadStream(target).pipe(res);
+}
+
+export function miniAppDistDir(): string {
+  return path.join(process.cwd(), "dist", "miniapp-web");
+}
+
+export function helpDir(): string {
+  return path.join(process.cwd(), "Help");
+}
+
+export async function serveMiniApp(res: http.ServerResponse, urlPath: string): Promise<void> {
+  await serveStaticDir(
+    res,
+    miniAppDistDir(),
+    urlPath,
+    "/miniapp",
+    "Mini App not built. Run: npm run build:miniapp",
+  );
+}
+
+export async function serveHelp(res: http.ServerResponse, urlPath: string): Promise<void> {
+  await serveStaticDir(res, helpDir(), urlPath, "/help", "Help site not found.");
 }

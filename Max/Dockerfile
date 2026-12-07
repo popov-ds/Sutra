@@ -15,6 +15,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY tsconfig.json ./
 COPY miniapp ./miniapp
+COPY Help ./Help
 COPY sql ./sql
 COPY src ./src
 RUN npm run build

@@ -35,6 +35,7 @@ PATHS = (
     "src",
     "sql",
     "miniapp",
+    "Help",
     "deploy",
     "package.json",
     "package-lock.json",

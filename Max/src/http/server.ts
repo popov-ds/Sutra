@@ -13,7 +13,7 @@ import { handleUpdate } from "../bot/menu.js";
 import type { MaxUpdate } from "../max/client.js";
 import { resolveMaxUserId } from "../miniapp/resolveUser.js";
 import { setLocalStats } from "../miniapp/localStatsStore.js";
-import { serveMiniApp } from "../miniapp/static.js";
+import { serveHelp, serveMiniApp } from "../miniapp/static.js";
 
 async function readBody(req: http.IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -237,6 +237,14 @@ export function createHttpServer(): http.Server {
           return;
         }
 
+        if (
+          (method === "GET" || method === "HEAD") &&
+          (pathOnly === "/help" || pathOnly.startsWith("/help/"))
+        ) {
+          await serveHelp(res, pathOnly);
+          return;
+        }
+
         res.writeHead(404);
         res.end();
       } catch (err) {
@@ -253,7 +261,7 @@ export function listenHttp(): void {
   const bind = process.env.HTTP_BIND ?? "0.0.0.0";
   server.listen(config.httpPort, bind, () => {
     console.log(
-      `HTTP ${bind}:${config.httpPort} (Mini App, /webhooks/max, /webhooks/yookassa, /pay/*, /api/me, /api/me/cloud)`,
+      `HTTP ${bind}:${config.httpPort} (Mini App, /help, /webhooks/max, /webhooks/yookassa, /pay/*, /api/me, /api/me/cloud)`,
     );
   });
 }
