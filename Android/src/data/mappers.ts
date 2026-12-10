@@ -29,6 +29,7 @@ export function mapPurchase(row: PurchaseRow): Purchase {
     productId: row.product_id,
     productName: row.product_name,
     purchasedOn: row.purchased_on,
+    receivedOn: row.received_on ?? null,
     courseEndsOn: courseEndsOn(row.purchased_on, row.duration_days),
     createdAt: row.created_at,
   };
@@ -83,7 +84,7 @@ export async function selectTaskRows(db: SQLiteDatabase, sql: string, ...params:
 
 export async function selectPurchasesUnlocked(db: SQLiteDatabase, clientId: string): Promise<Purchase[]> {
   const rows = await db.getAllAsync<PurchaseRow>(
-    `SELECT pu.id, pu.client_id, pu.product_id, pu.purchased_on, pu.created_at,
+    `SELECT pu.id, pu.client_id, pu.product_id, pu.purchased_on, pu.received_on, pu.created_at,
             p.name AS product_name, p.duration_days
      FROM purchases pu
      JOIN products p ON p.id = pu.product_id

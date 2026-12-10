@@ -1,6 +1,6 @@
 import type { AppLanguage } from "../bot/i18n.js";
 import { todayIsoInTimeZone } from "../domain/digestDates.js";
-import { buildMorningDigest, digestCopy } from "../domain/morningDigest.js";
+import { formatTouchNotification } from "../domain/morningDigest.js";
 import { config } from "../config.js";
 import { dbEnabled } from "../db/pool.js";
 import { listDigestRecipients, markDigestSent } from "../db/digest.js";
@@ -28,7 +28,7 @@ export async function runMorningDigestJob(now = new Date()): Promise<void> {
 
   console.log(`morning-digest: ${touchOn}, получателей ${recipients.length}`);
 
-  let sent = 0;
+  let messages = 0;
   let empty = 0;
   let failed = 0;
 
@@ -37,22 +37,25 @@ export async function runMorningDigestJob(now = new Date()): Promise<void> {
     try {
       await markOverdueInCloud(row.supabaseUserId, touchOn);
       const tasks = await loadDigestTasksForDay(row.supabaseUserId, touchOn, lang);
-      const digest = buildMorningDigest(touchOn, tasks, lang, digestCopy(lang, touchOn));
-      if (!digest) {
+      if (tasks.length === 0) {
         await markDigestSent(row.userId, touchOn);
         empty += 1;
         continue;
       }
-      const text = `${digest.title}\n\n${digest.body}`;
-      await sendMessage({ userId: row.telegramId, text });
+      for (const task of tasks) {
+        await sendMessage({
+          userId: row.telegramId,
+          text: formatTouchNotification(task, touchOn, lang),
+        });
+        messages += 1;
+        await sleep(SEND_GAP_MS);
+      }
       await markDigestSent(row.userId, touchOn);
-      sent += 1;
-      await sleep(SEND_GAP_MS);
     } catch (err) {
       failed += 1;
       console.error(`morning-digest: telegram_id=${row.telegramId}:`, err);
     }
   }
 
-  console.log(`morning-digest: готово — отправлено ${sent}, пусто ${empty}, ошибок ${failed}`);
+  console.log(`morning-digest: готово — сообщений ${messages}, пусто ${empty}, ошибок ${failed}`);
 }

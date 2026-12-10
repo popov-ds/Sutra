@@ -106,7 +106,7 @@ async function loadLocalRow(
     }
     case 'purchases': {
       const row = await db.getFirstAsync<Record<string, unknown>>(
-        `SELECT id, client_id, product_id, purchased_on, created_at, updated_at, deleted_at FROM purchases WHERE id = ?`,
+        `SELECT id, client_id, product_id, purchased_on, received_on, created_at, updated_at, deleted_at FROM purchases WHERE id = ?`,
         entityId,
       );
       return row ? mapTimestamps(row) : null;

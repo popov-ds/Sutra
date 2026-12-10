@@ -1,5 +1,6 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 
 import { restoreProSubscription } from '@/billing';
 import { isRuStorePayNativeLinked } from '@/billing/ruStoreApi';
@@ -45,23 +46,29 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     return subscribeData(load);
   }, [db]);
 
-  useEffect(() => {
+  const syncRuStoreTier = useCallback(() => {
     if (!isRuStoreBuild() || !isRuStorePayNativeLinked()) return;
-    let cancelled = false;
     void restoreProSubscription()
       .then((tier) => {
-        if (cancelled || !isProTier(tier)) return;
-        void saveSubscriptionTier(db, tier).then(() => {
-          if (!cancelled) setTierState(tier);
-        });
+        if (!isProTier(tier)) return;
+        void saveSubscriptionTier(db, tier).then(() => setTierState(tier));
       })
       .catch(() => {
         /* keep locally stored tier */
       });
-    return () => {
-      cancelled = true;
-    };
   }, [db]);
+
+  useEffect(() => {
+    syncRuStoreTier();
+  }, [syncRuStoreTier]);
+
+  useEffect(() => {
+    if (!isRuStoreBuild() || !isRuStorePayNativeLinked()) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') syncRuStoreTier();
+    });
+    return () => sub.remove();
+  }, [syncRuStoreTier]);
 
   const value = useMemo(
     () => ({

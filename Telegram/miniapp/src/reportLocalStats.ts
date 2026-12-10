@@ -1,21 +1,18 @@
 import { countClients } from "./db/localDb.js";
-import { resolveTelegramAuth } from "./tgBridge.js";
+import { apiUrl, buildTelegramApiAuth, resolveTelegramAuth } from "./tgBridge.js";
 
 /** Сообщаем серверу число клиентов (для «Синхронизировать» в чате бота). */
 export async function reportLocalClientCount(): Promise<void> {
   try {
     const clients = await countClients();
-    const { initData, launch } = await resolveMaxAuth();
+    const { initData, launch } = await resolveTelegramAuth();
     if (!initData && !launch) return;
 
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (initData) headers["X-Max-Init-Data"] = initData;
+    const { headers, search } = buildTelegramApiAuth(initData, launch);
+    headers["Content-Type"] = "application/json";
+    const q = search ? `?${search}` : "";
 
-    const params = new URLSearchParams();
-    if (launch) params.set("launch", launch);
-    const q = params.toString();
-
-    await fetch(`/api/local-stats${q ? `?${q}` : ""}`, {
+    await fetch(apiUrl(`/api/local-stats${q}`), {
       method: "POST",
       headers,
       credentials: "same-origin",

@@ -24,3 +24,16 @@ export async function restoreProSubscription(): Promise<SubscriptionTier> {
     ? play.restoreProSubscription()
     : rustore.restoreProSubscription();
 }
+
+export async function activateProSubscriptionByPurchaseId(purchaseId: string): Promise<SubscriptionTier> {
+  return rustore.activateProSubscriptionByPurchaseId(purchaseId);
+}
+
+export async function checkRuStoreProSubscription(): Promise<{
+  tier: SubscriptionTier;
+  pending: boolean;
+  paidUnknownProductIds: string[];
+  sawAnyPurchase: boolean;
+}> {
+  return rustore.checkRuStoreProSubscription();
+}

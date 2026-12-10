@@ -1,4 +1,17 @@
+import { dbEnabled } from "./pool.js";
 import { getPool } from "./pool.js";
+
+let digestColumnsReady = false;
+
+export async function ensureDigestSettingsColumns(): Promise<void> {
+  if (digestColumnsReady || !dbEnabled()) return;
+  await getPool().query(`
+    ALTER TABLE settings ADD COLUMN IF NOT EXISTS supabase_user_id UUID;
+    ALTER TABLE settings ADD COLUMN IF NOT EXISTS digest_enabled BOOLEAN NOT NULL DEFAULT true;
+    ALTER TABLE settings ADD COLUMN IF NOT EXISTS last_digest_touch_on DATE;
+  `);
+  digestColumnsReady = true;
+}
 
 export type DigestRecipient = {
   userId: string;
@@ -18,20 +31,29 @@ export async function setCloudLink(
   telegramId: number,
   link: { supabaseUserId: string | null; cloudEmail?: string | null },
 ): Promise<void> {
+  await ensureDigestSettingsColumns();
   if (link.supabaseUserId !== null && !isUuid(link.supabaseUserId)) {
     throw new Error("invalid_supabase_user_id");
   }
-  await getPool().query(
-    `UPDATE settings SET
-       supabase_user_id = $2::uuid,
-       cloud_email = COALESCE($3, cloud_email),
-       updated_at = now()
-     WHERE user_id = (SELECT id FROM users WHERE telegram_id = $1)`,
-    [telegramId, link.supabaseUserId, link.cloudEmail?.trim() || null],
-  );
+  const email = link.cloudEmail?.trim();
+  const res = email
+    ? await getPool().query(
+        `UPDATE settings SET supabase_user_id = $2::uuid, cloud_email = $3, updated_at = now()
+         WHERE user_id = (SELECT id FROM users WHERE telegram_id = $1)`,
+        [telegramId, link.supabaseUserId, email],
+      )
+    : await getPool().query(
+        `UPDATE settings SET supabase_user_id = $2::uuid, updated_at = now()
+         WHERE user_id = (SELECT id FROM users WHERE telegram_id = $1)`,
+        [telegramId, link.supabaseUserId],
+      );
+  if ((res.rowCount ?? 0) === 0) {
+    throw new Error("settings_row_not_found");
+  }
 }
 
 export async function clearCloudLink(telegramId: number): Promise<void> {
+  await ensureDigestSettingsColumns();
   await getPool().query(
     `UPDATE settings SET supabase_user_id = NULL, updated_at = now()
      WHERE user_id = (SELECT id FROM users WHERE telegram_id = $1)`,

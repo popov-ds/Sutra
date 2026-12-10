@@ -21,14 +21,20 @@ export async function setCloudLink(
   if (link.supabaseUserId !== null && !isUuid(link.supabaseUserId)) {
     throw new Error("invalid_supabase_user_id");
   }
-  await getPool().query(
-    `UPDATE settings SET
-       supabase_user_id = $2::uuid,
-       cloud_email = COALESCE($3, cloud_email),
-       updated_at = now()
-     WHERE user_id = (SELECT id FROM users WHERE max_user_id = $1)`,
-    [maxUserId, link.supabaseUserId, link.cloudEmail?.trim() || null],
-  );
+  const email = link.cloudEmail?.trim();
+  if (email) {
+    await getPool().query(
+      `UPDATE settings SET supabase_user_id = $2::uuid, cloud_email = $3, updated_at = now()
+       WHERE user_id = (SELECT id FROM users WHERE max_user_id = $1)`,
+      [maxUserId, link.supabaseUserId, email],
+    );
+  } else {
+    await getPool().query(
+      `UPDATE settings SET supabase_user_id = $2::uuid, updated_at = now()
+       WHERE user_id = (SELECT id FROM users WHERE max_user_id = $1)`,
+      [maxUserId, link.supabaseUserId],
+    );
+  }
 }
 
 export async function clearCloudLink(maxUserId: number): Promise<void> {

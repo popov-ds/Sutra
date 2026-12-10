@@ -1,5 +1,5 @@
 import { type AppLanguage, strings } from "./i18n.js";
-import { resolveTelegramAuth } from "./tgBridge.js";
+import { apiUrl, buildTelegramApiAuth, resolveTelegramAuth } from "./tgBridge.js";
 
 export type MeResponse = {
   telegramId: number;
@@ -24,15 +24,11 @@ export async function fetchMe(stringsLang?: AppLanguage): Promise<MeResponse> {
       continue;
     }
 
-    const headers: Record<string, string> = {};
-    if (initData) headers["X-Telegram-Init-Data"] = initData;
-
-    const params = new URLSearchParams();
-    if (launch) params.set("launch", launch);
-    if (initData && initData.length < 1200) params.set("initData", initData);
-
-    const q = params.toString();
-    const res = await fetch(`/api/me${q ? `?${q}` : ""}`, { headers, credentials: "same-origin" });
+    const { headers, search } = buildTelegramApiAuth(initData, launch);
+    const res = await fetch(apiUrl(`/api/me${search ? `?${search}` : ""}`), {
+      headers,
+      credentials: "same-origin",
+    });
     lastStatus = res.status;
     if (res.ok) {
       const data = (await res.json()) as MeResponse;

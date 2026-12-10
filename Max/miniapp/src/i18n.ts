@@ -178,12 +178,25 @@ function buildCatalog(lang: AppLanguage) {
     deletePurchaseConfirm: (name: string) => (isEn ? `Delete purchase «${name}»?` : `Удалить покупку «${name}»?`),
     purchasedOn: (bought: string, ends: string) =>
       isEn ? `Bought ${bought}, course ends ${ends}` : `Куплено ${bought}, окончание курса ${ends}`,
+    orderPurchasedOn: (date: string) => (isEn ? `Order ${date}` : `Заказ ${date}`),
+    awaitingReceipt: isEn ? "Awaiting pickup" : "Ожидает получения",
+    receivedOn: (received: string, ends: string) =>
+      isEn ? `Received ${received}, course ends ${ends}` : `Получен ${received}, период до ${ends}`,
+    markReceipt: isEn ? "Mark received" : "Отметить получение",
+    whenReceivedQuestion: isEn ? "When did the client receive the order?" : "Когда клиент получил заказ?",
+    chooseDate: isEn ? "Choose date" : "Выбрать дату",
+    receiptFailed: isEn ? "Could not save received date" : "Не удалось сохранить дату получения",
+    touchesAfterReceiptHint: isEn
+      ? "Touches start after you mark receipt. Day 0 is the received date."
+      : "Касания появятся после отметки получения. День 0 — дата получения.",
+    purchaseDate: isEn ? "Order date" : "Дата заказа",
     timeline: isEn ? "Touches" : "Касания",
-    emptyTimeline: isEn ? "No touches yet." : "Касаний пока нет.",
+    emptyTimeline: isEn
+      ? "Auto tasks appear after receipt or when the client becomes regular."
+      : "Автозадачи появятся после отметки получения или перевода в постоянного клиента.",
     newPurchase: isEn ? "New purchase" : "Новая покупка",
     productLabel: isEn ? "Product" : "Продукт",
     chooseProduct: isEn ? "Choose a product" : "Выберите продукт",
-    purchaseDate: isEn ? "Purchase date" : "Дата покупки",
     willCreate: isEn ? "Touches to be created" : "Будет создано касаний",
     recordPurchaseAction: isEn ? "Record" : "Зафиксировать",
     touchesCreated: isEn ? "Touches created" : "Касания созданы",
@@ -268,6 +281,9 @@ function buildCatalog(lang: AppLanguage) {
       isEn ? `Error: ${err instanceof Error ? err.message : String(err)}` : `Ошибка: ${err instanceof Error ? err.message : String(err)}`,
     loading: isEn ? "Loading…" : "Загрузка…",
     openFromMax: isEn ? "Open the app from the MAX bot chat" : "Откройте приложение из чата с ботом MAX",
+    openFromTelegram: isEn
+      ? "Open the app from the Telegram bot (Menu or /start)"
+      : "Откройте приложение из чата с Telegram-ботом (меню или /start)",
     profileFailed: isEn ? "Could not load profile" : "Не удалось получить профиль",
     localDbCorruptMessage: isEn
       ? "The local database on this device is damaged and cannot be opened."

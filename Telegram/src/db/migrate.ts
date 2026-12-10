@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureDigestSettingsColumns } from "./digest.js";
 import { ensureCloudEmailColumn } from "./users.js";
 import { getPool } from "./pool.js";
 
@@ -14,6 +15,7 @@ export async function migrate(): Promise<void> {
     await pool.query(sql);
   }
   await ensureCloudEmailColumn();
+  await ensureDigestSettingsColumns();
 }
 
 if (process.argv[1]?.includes("migrate")) {

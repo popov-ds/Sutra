@@ -15,6 +15,8 @@ import { readInitDataFromRequest } from "../miniapp/telegramAuth.js";
 import { resolveTelegramId } from "../miniapp/resolveUser.js";
 import { setLocalStats } from "../miniapp/localStatsStore.js";
 import { serveMiniApp } from "../miniapp/static.js";
+import { resolveSupabaseUserIdByEmail } from "../services/resolveSupabaseUser.js";
+import { supabaseAdminEnabled } from "../services/supabaseAdmin.js";
 
 async function readBody(req: http.IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -155,30 +157,62 @@ export function createHttpServer(_bot: Bot<BotContext>): http.Server {
             const raw = await readBody(req);
             const body = JSON.parse(raw) as { supabaseUserId?: unknown; cloudEmail?: unknown };
             await ensureBotUser(telegramId);
-            const supabaseUserId =
+            const cloudEmailRaw =
+              body.cloudEmail == null || body.cloudEmail === ""
+                ? ""
+                : String(body.cloudEmail).trim();
+            let supabaseUserId: string | null =
               body.supabaseUserId == null || body.supabaseUserId === ""
                 ? null
                 : String(body.supabaseUserId).trim();
+
+            if (supabaseUserId !== null && !isUuid(supabaseUserId)) {
+              res.writeHead(400, { "Content-Type": "application/json" });
+              res.end(JSON.stringify({ error: "invalid_supabase_user_id" }));
+              return;
+            }
+
+            if (supabaseUserId === null && cloudEmailRaw && supabaseAdminEnabled()) {
+              try {
+                supabaseUserId = await resolveSupabaseUserIdByEmail(cloudEmailRaw);
+              } catch (err) {
+                console.error("/api/me/cloud resolve email:", err);
+              }
+            }
+
             if (supabaseUserId === null) {
-              await clearCloudLink(telegramId);
-            } else {
-              if (!isUuid(supabaseUserId)) {
+              if (body.supabaseUserId == null && !cloudEmailRaw) {
+                await clearCloudLink(telegramId);
+                console.log(`/api/me/cloud: cleared link telegram_id=${telegramId}`);
+              } else {
                 res.writeHead(400, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ error: "invalid_supabase_user_id" }));
+                res.end(
+                  JSON.stringify({
+                    error: cloudEmailRaw ? "supabase_user_not_found_for_email" : "missing_cloud_identity",
+                  }),
+                );
                 return;
               }
-              const cloudEmail =
-                body.cloudEmail == null || body.cloudEmail === ""
-                  ? undefined
-                  : String(body.cloudEmail).trim();
-              await setCloudLink(telegramId, { supabaseUserId, cloudEmail });
+            } else {
+              await setCloudLink(telegramId, {
+                supabaseUserId,
+                cloudEmail: cloudEmailRaw || undefined,
+              });
+              console.log(
+                `/api/me/cloud: linked telegram_id=${telegramId} supabase_user_id=${supabaseUserId} email=${cloudEmailRaw || "—"}`,
+              );
             }
             res.writeHead(204);
             res.end();
           } catch (err) {
             console.error("/api/me/cloud:", err);
+            const msg = err instanceof Error ? err.message : "";
             res.writeHead(500, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: "cloud_link_failed" }));
+            res.end(
+              JSON.stringify({
+                error: msg === "settings_row_not_found" ? "settings_row_not_found" : "cloud_link_failed",
+              }),
+            );
           }
           return;
         }

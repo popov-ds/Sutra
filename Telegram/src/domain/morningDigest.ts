@@ -48,6 +48,15 @@ export function buildMorningDigest(
   };
 }
 
+/** Одно сообщение в чат на одно касание (без «и ещё N»). */
+export function formatTouchNotification(task: DigestTask, day: string, lang: AppLanguage): string {
+  const product = task.productName ? `, ${task.productName}` : "";
+  const dayLabel = formatLongDate(day, lang === "en" ? "en" : "ru");
+  const header =
+    lang === "en" ? `Touch for ${dayLabel}` : `Касание на ${dayLabel}`;
+  return `${header}\n\n${task.clientName}${product}: ${task.title}`;
+}
+
 export function digestCopy(lang: AppLanguage, day: string): { title: string; more: (n: number) => string } {
   return {
     title:

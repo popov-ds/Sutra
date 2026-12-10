@@ -4,6 +4,7 @@ import {
   listClientRequests,
   loadClientCard,
   persistLocalChanges,
+  setPurchaseReceivedOn,
   updateClientProfile,
   updateClientStatus,
   type ClientCard,
@@ -13,6 +14,7 @@ import type { UiStrings } from "../i18n.js";
 import { userErrorMessage } from "../i18n.js";
 import { openCatalogPicker } from "../ui/catalogModal.js";
 import { confirmDelete } from "../ui/confirm.js";
+import { openPurchaseReceiveDialog } from "../ui/purchaseReceiveDialog.js";
 import { listRowDeleteIcon } from "../ui/listScreen.js";
 import { attachPhoneMask, formatPhoneRuInput, phoneDigitsForSave } from "../ui/phoneMask.js";
 import { setScreenChrome, splitLayout } from "../ui/screenChrome.js";
@@ -172,6 +174,26 @@ export async function renderClientCard(
       })();
     });
   });
+
+  screen.querySelectorAll("[data-purchase-recv]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const id = (el as HTMLElement).dataset.purchaseRecv!;
+      const initial = (el as HTMLElement).dataset.receivedOn;
+      void (async () => {
+        err.hidden = true;
+        const dialog = await openPurchaseReceiveDialog(t, initial ? initial : null);
+        if (!dialog.ok) return;
+        try {
+          await setPurchaseReceivedOn(id, dialog.receivedOn);
+          await persistLocalChanges();
+          onRefresh();
+        } catch (e) {
+          err.textContent = userErrorMessage(e, t, t.receiptFailed);
+          err.hidden = false;
+        }
+      })();
+    });
+  });
 }
 
 function purchasesHtml(card: ClientCard, t: UiStrings, lang: import("../i18n.js").AppLanguage): string {
@@ -179,15 +201,29 @@ function purchasesHtml(card: ClientCard, t: UiStrings, lang: import("../i18n.js"
     return `<p class="muted">${escapeHtml(t.noPurchases)}</p>`;
   }
   return card.purchases
-    .map(
-      (p) => `<div class="list-row card purchase-row">
+    .map((p) => {
+      const awaiting = p.receivedOn == null;
+      const meta = awaiting
+        ? `<p class="muted">${escapeHtml(t.orderPurchasedOn(formatLocaleDate(p.purchasedOn, lang)))}</p>
+           <p class="purchase-awaiting">${escapeHtml(t.awaitingReceipt)}</p>`
+        : `<p class="muted">${escapeHtml(
+            t.receivedOn(
+              formatLocaleDate(p.receivedOn, lang),
+              formatLocaleDate(p.courseEndsOn, lang),
+            ),
+          )}</p>
+           <p class="muted">${escapeHtml(t.orderPurchasedOn(formatLocaleDate(p.purchasedOn, lang)))}</p>`;
+      return `<div class="list-row card purchase-row${awaiting ? " purchase-row--awaiting" : ""}">
         <div class="list-row-main">
           <strong>${escapeHtml(p.productName)}</strong>
-          <p class="muted">${escapeHtml(t.purchasedOn(formatLocaleDate(p.purchasedOn, lang), formatLocaleDate(p.courseEndsOn, lang)))}</p>
+          ${meta}
         </div>
+        <button type="button" class="list-row-edit" data-purchase-recv="${escapeAttr(p.id)}" data-received-on="${escapeAttr(p.receivedOn ?? "")}" aria-label="${escapeAttr(t.markReceipt)}">
+          <span class="material-symbols-outlined" aria-hidden="true">package_2</span>
+        </button>
         <button type="button" class="list-row-delete" data-purchase-del="${escapeAttr(p.id)}" data-purchase-name="${escapeAttr(p.productName)}" aria-label="${escapeAttr(t.deletePurchase)}">${listRowDeleteIcon()}</button>
-      </div>`,
-    )
+      </div>`;
+    })
     .join("");
 }
 

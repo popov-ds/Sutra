@@ -10,6 +10,7 @@ export const theme = {
   upsell: '#8A5A00',
   partnership: '#4E3D78',
   danger: '#8E2F2F',
+  awaiting: '#C45F12',
   ok: '#2E6B4F',
   white: '#FFFFFF',
 };

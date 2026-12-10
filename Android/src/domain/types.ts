@@ -50,6 +50,7 @@ export type Purchase = {
   productId: string;
   productName: string;
   purchasedOn: string;
+  receivedOn: string | null;
   courseEndsOn: string;
   createdAt: string;
 };

@@ -22,6 +22,7 @@ import { showStartupFailure } from "./ui/startupFailure.js";
 import { initMaxWebApp } from "./maxBridge.js";
 import { reportLocalClientCount } from "./reportLocalStats.js";
 import { configureProSync } from "./sync/proSync.js";
+import { syncCloudOnCrmBoot } from "./sync/bootCloudSync.js";
 import { refreshCloudSession, renderCloudView } from "./views/cloudView.js";
 import { type ClientsRoute, renderClientsView } from "./views/clientsView.js";
 import { emptyPurchaseNewDraft, type PurchaseNewDraft } from "./views/purchaseNewView.js";
@@ -271,6 +272,12 @@ function bindCrmUiOnce(): void {
       .then(async () => {
         updateCloudTabWarningStyle(me, cloudUi.signedInEmail);
         await showProCloudSyncWarningIfNeeded(t, me, cloudUi.signedInEmail);
+        try {
+          await syncCloudOnCrmBoot(me, Boolean(cloudUi.signedInEmail));
+          await renderScreen();
+        } catch {
+          /* ignore */
+        }
       })
       .catch(() => {});
   });
@@ -278,10 +285,17 @@ function bindCrmUiOnce(): void {
 
 async function runCrmBoot(): Promise<void> {
   void reportLocalClientCount();
+  let cloudSignedIn = false;
   await refreshCloudSession(me, (email) => {
+    cloudSignedIn = Boolean(email);
     cloudUi = { ...cloudUi, signedInEmail: email };
     refreshProSyncContext();
   });
+  try {
+    await syncCloudOnCrmBoot(me, cloudSignedIn);
+  } catch (err) {
+    console.warn("boot cloud sync:", err);
+  }
   refreshProSyncContext();
   bindCrmUiOnce();
   await renderScreen();

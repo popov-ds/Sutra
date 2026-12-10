@@ -32,6 +32,7 @@ export type PurchaseRow = {
   product_id: string;
   product_name: string;
   purchased_on: string;
+  received_on: string | null;
   created_at: string;
   duration_days: number;
 };

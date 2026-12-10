@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS purchases (
   client_id TEXT NOT NULL,
   product_id TEXT NOT NULL,
   purchased_on TEXT NOT NULL,
+  received_on TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT

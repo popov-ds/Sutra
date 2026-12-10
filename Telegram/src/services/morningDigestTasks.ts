@@ -59,6 +59,8 @@ export async function loadDigestTasksForDay(
   const clientMap = new Map((clients ?? []).map((c) => [String(c.id), String(c.name)]));
 
   const productByPurchase = new Map<string, string>();
+  /** Покупка жива и продукт в каталоге не удалён. */
+  const digestiblePurchaseIds = new Set<string>();
   if (purchaseIds.length > 0) {
     const { data: purchases, error: puErr } = await supabase
       .from("purchases")
@@ -67,7 +69,9 @@ export async function loadDigestTasksForDay(
       .in("id", purchaseIds)
       .is("deleted_at", null);
     if (puErr) throw new Error(puErr.message);
-    const productIds = [...new Set((purchases ?? []).map((p) => String(p.product_id)))];
+    const purchaseRows = (purchases ?? []) as Array<{ id: string; product_id: string }>;
+    const productIds = [...new Set(purchaseRows.map((p) => String(p.product_id)))];
+    const productMap = new Map<string, string>();
     if (productIds.length > 0) {
       const { data: products, error: prErr } = await supabase
         .from("products")
@@ -76,18 +80,29 @@ export async function loadDigestTasksForDay(
         .in("id", productIds)
         .is("deleted_at", null);
       if (prErr) throw new Error(prErr.message);
-      const productMap = new Map((products ?? []).map((p) => [String(p.id), String(p.name)]));
-      for (const pu of purchases ?? []) {
-        const name = productMap.get(String(pu.product_id));
-        if (name) productByPurchase.set(String(pu.id), name);
+      for (const p of products ?? []) {
+        productMap.set(String(p.id), String(p.name));
       }
+    }
+    for (const pu of purchaseRows) {
+      const name = productMap.get(String(pu.product_id));
+      if (!name) continue;
+      const purchaseId = String(pu.id);
+      digestiblePurchaseIds.add(purchaseId);
+      productByPurchase.set(purchaseId, name);
     }
   }
 
-  return rows.map((row) => ({
-    clientName: clientMap.get(row.client_id) ?? "—",
-    title: localizedTaskTitle(row.type, lang, row.title),
-    productName: row.purchase_id ? productByPurchase.get(row.purchase_id) ?? null : null,
-    type: row.type,
-  }));
+  return rows
+    .filter((row) => {
+      if (!clientMap.has(row.client_id)) return false;
+      if (!row.purchase_id) return true;
+      return digestiblePurchaseIds.has(String(row.purchase_id));
+    })
+    .map((row) => ({
+      clientName: clientMap.get(row.client_id) ?? "—",
+      title: localizedTaskTitle(row.type, lang, row.title),
+      productName: row.purchase_id ? productByPurchase.get(row.purchase_id) ?? null : null,
+      type: row.type,
+    }));
 }

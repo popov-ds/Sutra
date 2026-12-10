@@ -50,6 +50,15 @@ export type AppText = {
   deletePurchaseConfirm: (productName: string) => string;
   deletePurchaseFailed: string;
   purchasedOn: (bought: string, ends: string) => string;
+  orderPurchasedOn: (date: string) => string;
+  awaitingReceipt: string;
+  receivedOn: (received: string, ends: string) => string;
+  markReceipt: string;
+  whenReceivedQuestion: string;
+  chooseDate: string;
+  cancel: string;
+  receiptFailed: string;
+  touchesAfterReceiptHint: string;
   timeline: string;
   emptyTimeline: string;
   missingClient: string;
@@ -129,7 +138,16 @@ export type AppText = {
   proPurchaseSuccess: string;
   proPurchaseFailed: string;
   proPurchaseCancelled: string;
+  proPurchasePending: string;
+  proPurchaseInterrupted: string;
+  proCheckPayment: string;
+  proCheckingPayment: string;
+  proPurchaseIdHint: string;
+  proPurchaseIdPlaceholder: string;
+  proPurchaseIdApply: string;
   proRestoreNone: string;
+  proRestoreNoSdkPurchases: string;
+  proRestoreProductMismatch: (productId: string) => string;
   proPurchaseSoon: string;
   proPurchaseSoonPlay: string;
   freeFeatureAdsPlay: string;
@@ -221,8 +239,17 @@ const RU: AppText = {
     `Удалить покупку «${productName}»? Касания, созданные из этой покупки, тоже исчезнут.`,
   deletePurchaseFailed: 'Не удалось удалить покупку',
   purchasedOn: (bought, ends) => `Куплен ${bought} · период до ${ends}`,
+  orderPurchasedOn: (date) => `Заказ ${date}`,
+  awaitingReceipt: 'Ожидает получения',
+  receivedOn: (received, ends) => `Получен ${received} · период до ${ends}`,
+  markReceipt: 'Отметить получение',
+  whenReceivedQuestion: 'Когда клиент получил заказ?',
+  chooseDate: 'Выбрать дату',
+  cancel: 'Отмена',
+  receiptFailed: 'Не удалось сохранить дату получения',
+  touchesAfterReceiptHint: 'Касания появятся после отметки получения. День 0 — дата получения.',
   timeline: 'Таймлайн касаний',
-  emptyTimeline: 'Автозадачи появятся после покупки или перевода в постоянного клиента.',
+  emptyTimeline: 'Автозадачи появятся после отметки получения или перевода в постоянного клиента.',
   missingClient: 'Не передан клиент',
   newPurchase: 'Новая покупка',
   clientLabel: 'Клиент',
@@ -256,16 +283,16 @@ const RU: AppText = {
   emptyClientRequests: 'Справочник пуст. Нажмите «Добавить» внизу.',
   additionalInfo: 'Дополнительная информация',
   noProductsForPurchase: 'Сначала добавьте продукты в справочнике.',
-  purchaseDate: 'Дата покупки — день 0',
-  dateHint: 'Формат дд.мм.гггг. От этой даты считаются дни 0, 3, 7 и 15.',
-  willCreate: 'Будут созданы',
+  purchaseDate: 'Дата заказа',
+  dateHint: 'Формат дд.мм.гггг. Касания начнутся после отметки получения.',
+  willCreate: 'План касаний (от даты получения)',
   checkDate: 'Проверьте дату',
   chooseClientAndProduct: 'Выберите клиента и продукт',
   recordFailed: 'Не удалось записать покупку',
   recording: 'Записываю…',
   recordPurchaseAction: 'Зафиксировать',
   touchesCreated: 'Касания созданы',
-  touchesCreatedLead: (count) => `В календарь легло ${count} задач. Даты посчитаны от дня покупки.`,
+  touchesCreatedLead: (count) => `В календарь легло ${count} задач. Даты посчитаны от дня получения.`,
   done: 'Готово',
   complete: 'Выполнено',
   notificationChannel: 'План касаний',
@@ -302,7 +329,21 @@ const RU: AppText = {
   proPurchaseSuccess: 'Подписка Pro активна.',
   proPurchaseFailed: 'Не удалось оформить Pro. Установите RuStore и войдите в аккаунт.',
   proPurchaseCancelled: 'Оплата отменена.',
+  proPurchasePending:
+    'Оплата ещё обрабатывается RuStore. Подождите 1–2 минуты и нажмите «Проверить оплату». Если платёж так и висит — откройте приложение RuStore → Покупки.',
+  proPurchaseInterrupted:
+    'Окно оплаты закрылось (например, при переключении на SMS). Если код уже подтвердили — нажмите «Проверить оплату». Иначе оформите подписку снова и не сворачивайте RuStore до конца.',
+  proCheckPayment: 'Проверить оплату',
+  proCheckingPayment: 'Проверяю оплату…',
+  proPurchaseIdHint:
+    'Если «Проверить оплату» не помогает: в RuStore откройте покупку и скопируйте ID платежа (UUID), вставьте сюда.',
+  proPurchaseIdPlaceholder: 'ID платежа (UUID)',
+  proPurchaseIdApply: 'Подтвердить по ID',
   proRestoreNone: 'Активная подписка не найдена.',
+  proRestoreNoSdkPurchases:
+    'Sutra не видит покупок в RuStore Pay. Откройте RuStore, войдите в тот же аккаунт, что при оплате, и повторите проверку.',
+  proRestoreProductMismatch: (productId) =>
+    `Оплата есть (продукт «${productId}»), но ID не совпадает с настройками приложения (ожидаются pro_month / pro_year в консоли).`,
   proPurchaseSoon: 'Покупку Pro подключим через RuStore. Пока Pro можно включить в режиме разработки.',
   proPurchaseSoonPlay: 'Покупку Pro подключим через Google Play. Пока Pro можно включить в режиме разработки.',
   freeFeatureAdsPlay: 'Реклама внизу экранов',
@@ -398,6 +439,11 @@ const RU: AppText = {
     unavailable: 'Платежи RuStore недоступны. Установите RuStore и войдите в аккаунт.',
     cancelled: 'Оплата отменена.',
     payment_failed: 'Оплата не прошла. Попробуйте снова.',
+    payment_pending:
+      'Оплата ещё обрабатывается. Подождите и нажмите «Проверить оплату» в настройках.',
+    purchase_not_found:
+      'Покупка не найдена в RuStore Pay на этом устройстве. Проверьте ID и войдите в тот же аккаунт RuStore.',
+    invalid_purchase_id: 'ID платежа должен быть в формате UUID (как в деталях покупки RuStore).',
     unknown: 'Не удалось завершить оплату.',
     'RuStore billing is not integrated yet': 'Платежи RuStore ещё не подключены в этой сборке.',
     'RuStore Pay SDK is not linked in this build': 'SDK оплаты RuStore не включён в сборку.',
@@ -454,8 +500,17 @@ const EN: AppText = {
     `Delete purchase “${productName}”? Touch tasks from this purchase will be removed too.`,
   deletePurchaseFailed: 'Could not delete the purchase',
   purchasedOn: (bought, ends) => `Bought ${bought} · period until ${ends}`,
+  orderPurchasedOn: (date) => `Order ${date}`,
+  awaitingReceipt: 'Awaiting pickup',
+  receivedOn: (received, ends) => `Received ${received} · period until ${ends}`,
+  markReceipt: 'Mark as received',
+  whenReceivedQuestion: 'When did the client receive the order?',
+  chooseDate: 'Choose date',
+  cancel: 'Cancel',
+  receiptFailed: 'Could not save the received date',
+  touchesAfterReceiptHint: 'Touches start after you mark receipt. Day 0 is the received date.',
   timeline: 'Touch timeline',
-  emptyTimeline: 'Auto tasks appear after a purchase or a move to regular client.',
+  emptyTimeline: 'Auto tasks appear after receipt is marked or a move to regular client.',
   missingClient: 'Client was not provided',
   newPurchase: 'New purchase',
   clientLabel: 'Client',
@@ -489,8 +544,8 @@ const EN: AppText = {
   emptyClientRequests: 'The directory is empty. Tap Add in the top-right corner.',
   additionalInfo: 'Additional information',
   noProductsForPurchase: 'Add products in the directory first.',
-  purchaseDate: 'Purchase date — day 0',
-  dateHint: 'Format DD.MM.YYYY. Days 0, 3, 7, and 15 are counted from this date.',
+  purchaseDate: 'Order date',
+  dateHint: 'Format DD.MM.YYYY. Touches start after you mark receipt.',
   willCreate: 'Will be created',
   checkDate: 'Check the date',
   chooseClientAndProduct: 'Choose a client and a product',
@@ -498,7 +553,7 @@ const EN: AppText = {
   recording: 'Saving…',
   recordPurchaseAction: 'Record purchase',
   touchesCreated: 'Touches created',
-  touchesCreatedLead: (count) => `${count} tasks were added. Dates are counted from the purchase day.`,
+  touchesCreatedLead: (count) => `${count} tasks were added. Dates are counted from the received day.`,
   done: 'Done',
   complete: 'Done',
   notificationChannel: 'Touch plan',
@@ -535,7 +590,21 @@ const EN: AppText = {
   proPurchaseSuccess: 'Pro subscription is active.',
   proPurchaseFailed: 'Could not upgrade to Pro. Install RuStore and sign in.',
   proPurchaseCancelled: 'Payment cancelled.',
+  proPurchasePending:
+    'RuStore is still processing the payment. Wait 1–2 minutes and tap “Check payment”. If it stays pending, open RuStore → Purchases.',
+  proPurchaseInterrupted:
+    'Checkout was interrupted (for example when you switched to SMS). If you already confirmed the code, tap “Check payment”. Otherwise try again and stay in RuStore until payment finishes.',
+  proCheckPayment: 'Check payment',
+  proCheckingPayment: 'Checking payment…',
+  proPurchaseIdHint:
+    'If “Check payment” did not help: open the purchase in RuStore, copy the payment ID (UUID), and paste it here.',
+  proPurchaseIdPlaceholder: 'Payment ID (UUID)',
+  proPurchaseIdApply: 'Confirm by ID',
   proRestoreNone: 'No active subscription found.',
+  proRestoreNoSdkPurchases:
+    'Sutra cannot see RuStore Pay purchases. Open RuStore, sign in with the same account you used to pay, then try again.',
+  proRestoreProductMismatch: (productId) =>
+    `Payment found for “${productId}”, but the product ID does not match the app config (expected pro_month / pro_year in the console).`,
   proPurchaseSoon: 'Pro purchase via RuStore is coming soon. Use the dev toggle for now.',
   proPurchaseSoonPlay: 'Pro purchase via Google Play is coming soon. Use the dev toggle for now.',
   freeFeatureAdsPlay: 'Ads at the bottom of the screens',
@@ -636,6 +705,10 @@ const EN: AppText = {
     unavailable: 'RuStore billing is unavailable. Install RuStore and sign in.',
     cancelled: 'Payment cancelled.',
     payment_failed: 'Payment failed. Try again.',
+    payment_pending: 'Payment is still processing. Wait and tap “Check payment” in Settings.',
+    purchase_not_found:
+      'Purchase not found in RuStore Pay on this device. Check the ID and sign in to the same RuStore account.',
+    invalid_purchase_id: 'Payment ID must be a UUID (as shown in RuStore purchase details).',
     unknown: 'Could not complete the purchase.',
     'RuStore billing is not integrated yet': 'RuStore billing is not linked in this build.',
     'RuStore Pay SDK is not linked in this build': 'RuStore Pay SDK is missing from this build.',

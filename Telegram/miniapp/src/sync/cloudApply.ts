@@ -14,6 +14,27 @@ function queryOne(db: Database, sql: string, params: SqlValue[]): Record<string,
   return row;
 }
 
+function cascadeDeleteForClient(db: Database, clientId: string, timestamp: string): void {
+  db.run(`UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE client_id = ? AND deleted_at IS NULL`, [
+    timestamp,
+    timestamp,
+    clientId,
+  ]);
+  db.run(`UPDATE purchases SET deleted_at = ?, updated_at = ? WHERE client_id = ? AND deleted_at IS NULL`, [
+    timestamp,
+    timestamp,
+    clientId,
+  ]);
+}
+
+function cascadeDeleteTasksForPurchase(db: Database, purchaseId: string, timestamp: string): void {
+  db.run(`UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE purchase_id = ? AND deleted_at IS NULL`, [
+    timestamp,
+    timestamp,
+    purchaseId,
+  ]);
+}
+
 function resolveClientRequestId(db: Database, clientRequestId: unknown): string | null {
   if (clientRequestId == null) return null;
   const id = String(clientRequestId);
@@ -50,6 +71,7 @@ function applyClient(db: Database, row: Record<string, unknown>, remoteUpdated: 
         id,
       ],
     );
+    if (deletedAt) cascadeDeleteForClient(db, id, remoteUpdated);
   } else if (!deletedAt) {
     db.run(
       `INSERT INTO clients
@@ -142,23 +164,33 @@ function applyPurchase(db: Database, row: Record<string, unknown>, remoteUpdated
 
   if (local) {
     db.run(
-      `UPDATE purchases SET client_id = ?, product_id = ?, purchased_on = ?, created_at = ?, updated_at = ?, deleted_at = ?
+      `UPDATE purchases SET client_id = ?, product_id = ?, purchased_on = ?, received_on = ?, created_at = ?, updated_at = ?, deleted_at = ?
        WHERE id = ?`,
       [
         clientId,
         productId,
         String(row.purchased_on),
+        row.received_on == null || row.received_on === "" ? null : String(row.received_on),
         String(row.created_at),
         remoteUpdated,
         deletedAt,
         id,
       ],
     );
+    if (deletedAt) cascadeDeleteTasksForPurchase(db, id, remoteUpdated);
   } else if (!deletedAt) {
     db.run(
-      `INSERT INTO purchases (id, client_id, product_id, purchased_on, created_at, updated_at, deleted_at)
-       VALUES (?, ?, ?, ?, ?, ?, NULL)`,
-      [id, clientId, productId, String(row.purchased_on), String(row.created_at), remoteUpdated],
+      `INSERT INTO purchases (id, client_id, product_id, purchased_on, received_on, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`,
+      [
+        id,
+        clientId,
+        productId,
+        String(row.purchased_on),
+        row.received_on == null || row.received_on === "" ? null : String(row.received_on),
+        String(row.created_at),
+        remoteUpdated,
+      ],
     );
   }
   return true;
@@ -268,13 +300,21 @@ const ENTITY_SELECT: Record<SyncEntity, string> = {
   clients: `SELECT id, name, phone, status, health_tags, family_notes, client_request_id, regular_since,
             created_at, updated_at, deleted_at FROM clients`,
   purchases:
-    "SELECT id, client_id, product_id, purchased_on, created_at, updated_at, deleted_at FROM purchases",
+    "SELECT id, client_id, product_id, purchased_on, received_on, created_at, updated_at, deleted_at FROM purchases",
   tasks: `SELECT id, client_id, purchase_id, touch_on, type, category, title, details, status, source, dedupe_key,
           created_at, updated_at, deleted_at FROM tasks`,
 };
 
-export function loadLocalRowsForPush(db: Database, entity: SyncEntity): Record<string, unknown>[] {
-  const stmt = db.prepare(ENTITY_SELECT[entity]);
+export function loadLocalRowsForPush(
+  db: Database,
+  entity: SyncEntity,
+  updatedSince: string | null = null,
+): Record<string, unknown>[] {
+  const sql = updatedSince
+    ? `${ENTITY_SELECT[entity]} WHERE updated_at > ?`
+    : ENTITY_SELECT[entity];
+  const stmt = db.prepare(sql);
+  if (updatedSince) stmt.bind([updatedSince]);
   const rows: Record<string, unknown>[] = [];
   while (stmt.step()) {
     rows.push(stmt.getAsObject() as Record<string, unknown>);

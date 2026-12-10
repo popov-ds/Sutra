@@ -50,9 +50,19 @@ export type PurchaseTouchInput = {
     name: string;
     durationDays: number;
   };
+  /** Дата заказа (для текста в карточке). */
   purchasedOn: string;
+  /** День 0 касаний — дата получения клиентом. */
+  touchAnchorOn: string;
   createId: () => string;
 };
+
+/** Не переносим касание в прошлое: при поздней фиксации получения — с сегодня. */
+export function effectiveTouchOn(plannedOn: string, today: string): string {
+  const planned = assertIsoDate(plannedOn);
+  const nowDay = assertIsoDate(today);
+  return planned < nowDay ? nowDay : planned;
+}
 
 /**
  * Период использования начинается в день покупки и длится durationDays суток.
@@ -72,16 +82,16 @@ export function reorderTouchOn(purchasedOn: string, durationDays: number): strin
 }
 
 export function buildPurchaseTasks(input: PurchaseTouchInput): TaskDraft[] {
-  const purchasedOn = assertIsoDate(input.purchasedOn);
+  const anchorOn = assertIsoDate(input.touchAnchorOn);
   const durationDays = assertCourseDuration(input.product.durationDays);
-  const endsOn = courseEndsOn(purchasedOn, durationDays);
+  const endsOn = courseEndsOn(anchorOn, durationDays);
 
   const cascade = PURCHASE_CASCADE.map((step) =>
     draftTask({
       id: input.createId(),
       clientId: input.clientId,
       purchaseId: input.purchaseId,
-      touchOn: addCalendarDays(purchasedOn, step.offsetDays),
+      touchOn: addCalendarDays(anchorOn, step.offsetDays),
       type: step.type,
       category: step.category,
       title: step.title,
@@ -95,7 +105,7 @@ export function buildPurchaseTasks(input: PurchaseTouchInput): TaskDraft[] {
     id: input.createId(),
     clientId: input.clientId,
     purchaseId: input.purchaseId,
-    touchOn: reorderTouchOn(purchasedOn, durationDays),
+    touchOn: reorderTouchOn(anchorOn, durationDays),
     type: 'reorder_reminder',
     category: 'upsell',
     title: 'Напомнить о заказе, продукт скоро закончится',
@@ -105,6 +115,17 @@ export function buildPurchaseTasks(input: PurchaseTouchInput): TaskDraft[] {
   });
 
   return sortTasks([...cascade, reorder]);
+}
+
+export function buildPurchaseTasksWithBackdate(
+  input: PurchaseTouchInput,
+  today: string,
+): TaskDraft[] {
+  const tasks = buildPurchaseTasks(input);
+  return tasks.map((task) => ({
+    ...task,
+    touchOn: effectiveTouchOn(task.touchOn, today),
+  }));
 }
 
 export function shouldSchedulePartnershipWindow(previous: ClientStatus, next: ClientStatus): boolean {

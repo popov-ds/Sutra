@@ -3,10 +3,11 @@ import type { Database } from "sql.js";
 import { emitDataChanged } from "../data/events.js";
 import { getLocalDb, persistDb } from "../db/localDb.js";
 import { applyRemoteChanges, loadLocalRowsForPush } from "./cloudApply.js";
-import { dedupeRowsForPush, pullFromSupabase } from "./supabaseAdapter.js";
+import { pullFromSupabase, upsertRecords } from "./supabaseAdapter.js";
 import { SYNC_ENTITIES, type RemoteRecord, type SyncEntity } from "./syncTypes.js";
 
 const CURSOR_KEY = "sync_cursor";
+const PUSH_WATERMARK_KEY = "sync_push_watermark";
 
 let client: SupabaseClient | null = null;
 
@@ -32,9 +33,14 @@ export type CloudSyncResult = {
   pulled: number;
 };
 
-function loadSyncCursor(db: Database): string | null {
+export type CloudSyncOptions = {
+  /** Кнопка «Синхронизировать»: отправить все локальные строки. */
+  fullPush?: boolean;
+};
+
+function loadMeta(db: Database, key: string): string | null {
   const stmt = db.prepare("SELECT value FROM meta WHERE key = ?");
-  stmt.bind([CURSOR_KEY]);
+  stmt.bind([key]);
   if (!stmt.step()) {
     stmt.free();
     return null;
@@ -44,10 +50,10 @@ function loadSyncCursor(db: Database): string | null {
   return row.value ?? null;
 }
 
-function saveSyncCursor(db: Database, cursor: string): void {
+function saveMeta(db: Database, key: string, value: string): void {
   db.run(
     "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    [CURSOR_KEY, cursor],
+    [key, value],
   );
 }
 
@@ -65,69 +71,83 @@ function mapRowForPush(entity: SyncEntity, row: Record<string, unknown>, userId:
   return base;
 }
 
-async function pushAllLocal(
+async function pushLocalChanges(
   supabase: SupabaseClient,
   userId: string,
   db: Database,
+  options?: CloudSyncOptions,
 ): Promise<number> {
+  const watermark = options?.fullPush ? null : loadMeta(db, PUSH_WATERMARK_KEY);
   let pushed = 0;
+  let maxUpdated = watermark ?? "";
 
   for (const entity of SYNC_ENTITIES) {
-    const rows = loadLocalRowsForPush(db, entity);
-    const upserts: RemoteRecord[] = [];
+    const rows = loadLocalRowsForPush(db, entity, watermark);
+    if (rows.length === 0) continue;
 
-    for (const row of rows) {
-      const record = mapRowForPush(entity, row, userId);
-      if (record.deleted_at) {
-        const { error } = await supabase
-          .from(entity)
-          .update({ deleted_at: record.deleted_at, updated_at: record.updated_at })
-          .eq("user_id", userId)
-          .eq("id", record.id);
-        if (error) throw new Error(error.message);
-        pushed++;
-      } else {
-        upserts.push(record);
-      }
+    const records = rows.map((row) => mapRowForPush(entity, row, userId));
+    await upsertRecords(supabase, entity, records);
+    pushed += records.length;
+    for (const record of records) {
+      const ts = String(record.updated_at);
+      if (ts > maxUpdated) maxUpdated = ts;
     }
+  }
 
-    if (upserts.length === 0) continue;
-    const batch = dedupeRowsForPush(entity, upserts);
-    const { error } = await supabase.from(entity).upsert(batch, { onConflict: "user_id,id" });
-    if (error) throw new Error(error.message);
-    pushed += batch.length;
+  if (pushed > 0 && maxUpdated) {
+    saveMeta(db, PUSH_WATERMARK_KEY, maxUpdated);
+    await persistDb();
   }
 
   return pushed;
 }
 
-export async function runCloudSync(supabase: SupabaseClient): Promise<CloudSyncResult> {
+export async function runCloudSyncPull(supabase: SupabaseClient): Promise<number> {
   const { data, error } = await supabase.auth.getSession();
   if (error) throw error;
   if (!data.session) throw new Error("supabase_no_session");
 
   const userId = data.session.user.id;
   const db = await getLocalDb();
-  const cursor = loadSyncCursor(db);
-
-  const pushed = await pushAllLocal(supabase, userId, db);
+  const cursor = loadMeta(db, CURSOR_KEY);
 
   const pulled = await pullFromSupabase(supabase, userId, cursor);
   let applied = 0;
   if (pulled.changes.length > 0) {
     applied = applyRemoteChanges(db, pulled.changes);
-    if (pulled.cursor) saveSyncCursor(db, pulled.cursor);
+    if (pulled.cursor) saveMeta(db, CURSOR_KEY, pulled.cursor);
     await persistDb();
   } else if (pulled.cursor && pulled.cursor !== (cursor ?? "")) {
-    saveSyncCursor(db, pulled.cursor);
+    saveMeta(db, CURSOR_KEY, pulled.cursor);
     await persistDb();
   }
 
+  if (applied > 0) emitDataChanged();
+  return applied;
+}
+
+export async function runCloudSyncPush(
+  supabase: SupabaseClient,
+  options?: CloudSyncOptions,
+): Promise<number> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  if (!data.session) throw new Error("supabase_no_session");
+
+  const db = await getLocalDb();
+  return pushLocalChanges(supabase, data.session.user.id, db, options);
+}
+
+export async function runCloudSync(
+  supabase: SupabaseClient,
+  options?: CloudSyncOptions,
+): Promise<CloudSyncResult> {
+  const applied = await runCloudSyncPull(supabase);
+  const pushed = await runCloudSyncPush(supabase, options);
+
+  const db = await getLocalDb();
   const row = db.exec(`SELECT COUNT(*) AS c FROM clients WHERE deleted_at IS NULL`)[0]?.values[0]?.[0];
   const clients = typeof row === "number" ? row : Number(row ?? 0);
-
-  // Только pull меняет то, что уже на экране; push не требует полного renderScreen (иначе сбивается скролл).
-  if (applied > 0) emitDataChanged();
 
   return { clients, pushed, pulled: applied };
 }

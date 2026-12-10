@@ -9,7 +9,9 @@ import { effectiveStatus } from './taskStatus';
 import {
   buildPartnershipTask,
   buildPurchaseTasks,
+  buildPurchaseTasksWithBackdate,
   courseEndsOn,
+  effectiveTouchOn,
   shouldCancelPartnershipWindow,
   shouldSchedulePartnershipWindow,
 } from './touchPlan';
@@ -27,6 +29,7 @@ function plan(durationDays: number) {
     clientId: 'cli-1',
     product: { name: 'Serum X', durationDays },
     purchasedOn: PURCHASED_ON,
+    touchAnchorOn: PURCHASED_ON,
     createId: ids(),
   });
 }
@@ -102,6 +105,7 @@ describe('purchase touch plan', () => {
       clientId: 'cli-1',
       product: { name: 'Mini set', durationDays: 14 },
       purchasedOn: PURCHASED_ON,
+      touchAnchorOn: PURCHASED_ON,
       createId: ids(),
     });
 
@@ -116,6 +120,26 @@ describe('purchase touch plan', () => {
       ],
     );
     assert.equal(tasks.find((task) => task.type === 'cross_sell')?.details.includes('каталога'), true);
+  });
+
+  it('shifts past touches to today when receipt is confirmed late', () => {
+    const tasks = buildPurchaseTasksWithBackdate(
+      {
+        purchaseId: 'pur-1',
+        clientId: 'cli-1',
+        product: { name: 'Serum X', durationDays: 28 },
+        purchasedOn: '2026-11-01',
+        touchAnchorOn: '2026-11-05',
+        createId: ids(),
+      },
+      '2026-11-09',
+    );
+    assert.equal(effectiveTouchOn('2026-11-05', '2026-11-09'), '2026-11-09');
+    assert.deepEqual(
+      tasks.map((task) => task.touchOn),
+      ['2026-11-09', '2026-11-09', '2026-11-12', '2026-11-20', '2026-11-29'],
+    );
+    assert.equal(tasks.filter((task) => task.touchOn === '2026-11-09').length, 2);
   });
 
   it('places a reorder on the purchase day when the course is shorter than 4 days', () => {
@@ -186,6 +210,16 @@ describe('task status and morning digest', () => {
     assert.equal(digest?.title, 'Касания на 2 ноября 2026');
     assert.equal(digest?.body.includes('Анна, Serum X: Сервис: Объяснить'), true);
     assert.equal(buildMorningDigest('2026-11-02', []), null);
+
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      clientName: `Клиент ${i + 1}`,
+      title: 'Сервис: тест',
+      category: 'service' as const,
+      productName: null,
+    }));
+    const allInBody = buildMorningDigest('2026-11-03', many);
+    assert.equal(allInBody?.body.includes('Клиент 12'), true);
+    assert.equal(allInBody?.body.includes('и ещё'), false);
 
     const beforeNine = new Date(2026, 10, 2, 8, 59, 0, 0);
     const atNine = new Date(2026, 10, 2, 9, 0, 0, 0);

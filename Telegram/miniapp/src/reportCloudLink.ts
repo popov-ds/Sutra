@@ -1,14 +1,32 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Session, SupabaseClient, User } from "@supabase/supabase-js";
 import { registerCloudLink } from "./cloudLinkApi.js";
 
-export async function reportCloudLinkToBot(supabase: SupabaseClient): Promise<void> {
-  const { data } = await supabase.auth.getSession();
-  if (!data.session?.user.id) {
-    await registerCloudLink({ supabaseUserId: null });
-    return;
+export type ReportCloudLinkOptions = {
+  session?: Session | null;
+  user?: User | null;
+  cloudEmail?: string | null;
+};
+
+export async function reportCloudLinkToBot(
+  supabase: SupabaseClient,
+  options?: ReportCloudLinkOptions,
+): Promise<void> {
+  const session = options?.session ?? (await supabase.auth.getSession()).data.session ?? null;
+  const user = options?.user ?? session?.user ?? null;
+  const userId = user?.id ?? null;
+  const cloudEmail = options?.cloudEmail ?? user?.email ?? null;
+
+  if (!userId) {
+    throw new Error("supabase_no_session");
   }
+
   await registerCloudLink({
-    supabaseUserId: data.session.user.id,
-    cloudEmail: data.session.user.email ?? null,
+    supabaseUserId: userId,
+    cloudEmail,
   });
+}
+
+/** Явный сброс привязки (не вызывать при обычном signOut — гоняет запросы с входом). */
+export async function clearCloudLinkOnBot(): Promise<void> {
+  await registerCloudLink({ supabaseUserId: null, cloudEmail: null });
 }

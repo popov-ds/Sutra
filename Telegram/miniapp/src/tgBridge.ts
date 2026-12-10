@@ -110,6 +110,24 @@ export async function resolveTelegramAuth(): Promise<{ initData: string; launch:
   return { initData: readBridgeInitData(), launch: launchFromUrl() };
 }
 
+/** Заголовки и query для /api/* (как ожидает nginx: X-Telegram-Init-Data + launch/initData). */
+export function apiUrl(path: string): string {
+  const segment = path.startsWith("/") ? path : `/${path}`;
+  return `${window.location.origin}${segment}`;
+}
+
+export function buildTelegramApiAuth(initData: string, launch: string): {
+  headers: Record<string, string>;
+  search: string;
+} {
+  const headers: Record<string, string> = {};
+  if (initData) headers["X-Telegram-Init-Data"] = initData;
+  const params = new URLSearchParams();
+  if (launch) params.set("launch", launch);
+  if (initData && initData.length < 1200) params.set("initData", initData);
+  return { headers, search: params.toString() };
+}
+
 /** @deprecated alias */
 export const initMaxWebApp = initTelegramWebApp;
 export const closeMaxWebApp = closeTelegramWebApp;

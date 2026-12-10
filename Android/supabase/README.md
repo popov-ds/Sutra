@@ -8,6 +8,7 @@
    | 2 | `supabase/steps/02_indexes.sql` |
    | 3 | `supabase/steps/03_enable_rls.sql` |
    | 4 | `supabase/steps/04_policies.sql` |
+   | 5 | `supabase/steps/05_realtime.sql` — push с телефона/бота → pull на остальных без таймера |
 
    После каждого шага — **Run**. Проверка: `npm run verify:supabase`
 2. **Почта для входа (OTP-код, не ссылка)**

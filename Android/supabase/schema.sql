@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS purchases (
   client_id TEXT NOT NULL,
   product_id TEXT NOT NULL,
   purchased_on TEXT NOT NULL,
+  received_on TEXT,
   created_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL,
   deleted_at TIMESTAMPTZ,
@@ -93,3 +94,21 @@ CREATE POLICY client_requests_self ON client_requests FOR ALL USING (auth.uid() 
 CREATE POLICY products_self ON products FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 CREATE POLICY purchases_self ON purchases FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 CREATE POLICY tasks_self ON tasks FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+-- Realtime (см. steps/05_realtime.sql)
+DO $$
+DECLARE
+  t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['clients', 'client_requests', 'products', 'purchases', 'tasks']
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_publication_tables
+      WHERE pubname = 'supabase_realtime'
+        AND schemaname = 'public'
+        AND tablename = t
+    ) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+    END IF;
+  END LOOP;
+END $$;

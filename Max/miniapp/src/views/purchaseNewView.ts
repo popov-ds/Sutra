@@ -1,9 +1,8 @@
 import type { MeResponse } from "../api.js";
 import { getClient, listProducts, persistLocalChanges, recordPurchaseForClient } from "../db/localDb.js";
-import { buildPurchaseTasks } from "../domain/touchPlan.js";
-import { assertIsoDate, formatLocaleDate, todayIso } from "../domain/dates.js";
+import { assertIsoDate, todayIso } from "../domain/dates.js";
 import type { UiStrings } from "../i18n.js";
-import { taskDisplayTitle, userErrorMessage } from "../i18n.js";
+import { userErrorMessage } from "../i18n.js";
 import { openCatalogPicker } from "../ui/catalogModal.js";
 import { setScreenChrome, splitLayout } from "../ui/screenChrome.js";
 
@@ -47,24 +46,8 @@ export async function renderPurchaseNew(
     let previewHtml = "";
     if (productId) {
       try {
-        const iso = assertIsoDate(purchasedOn);
-        let seq = 0;
-        const tasks = buildPurchaseTasks({
-          purchaseId: "preview",
-          clientId,
-          product: { name: productName, durationDays },
-          purchasedOn: iso,
-          createId: () => `preview-${seq++}`,
-        });
-        previewHtml = `<p class="field-sublabel">${escapeHtml(t.willCreate)}: ${tasks.length}</p>${tasks
-          .map(
-            (task) => `<div class="preview-touch cat-${task.category}">
-                <span class="task-cat-chip">${escapeHtml(t.category[task.category] ?? task.category)}</span>
-                <p class="task-card-meta">${escapeHtml(formatLocaleDate(task.touchOn, me.language))}</p>
-                <p class="task-card-title">${escapeHtml(taskDisplayTitle(t, task.type, task.title))}</p>
-              </div>`,
-          )
-          .join("")}`;
+        assertIsoDate(purchasedOn);
+        previewHtml = `<p class="muted">${escapeHtml(t.touchesAfterReceiptHint)}</p>`;
       } catch {
         previewHtml = `<p class="error">${escapeHtml(t.checkDate)}</p>`;
       }

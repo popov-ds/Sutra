@@ -156,7 +156,7 @@ export async function renderCloudView(
     void (async () => {
       onState({ busy: true, notice: null });
       try {
-        const result = await runCloudSync(supabase);
+        const result = await runCloudSync(supabase, { fullPush: true });
         void reportCloudLinkToBot(supabase);
         onState({ busy: false, notice: t.cloudSyncOk(result) });
       } catch (err) {

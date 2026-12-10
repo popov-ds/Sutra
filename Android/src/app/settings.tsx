@@ -4,11 +4,17 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { purchaseProPromoSubscription, purchaseProSubscription } from '@/billing';
+import {
+  activateProSubscriptionByPurchaseId,
+  checkRuStoreProSubscription,
+  purchaseProPromoSubscription,
+  purchaseProSubscription,
+} from '@/billing';
 import { RuStoreBillingError } from '@/billing/rustore';
 import { showDevTierTools } from '@/config/devTools';
 import { isPlayBuild, isRuStoreBuild } from '@/config/distribution';
 import { isProCloudSyncWarnDismissed, setProCloudSyncWarnDismissed } from '@/data/proCloudSyncWarningPref';
+import { isProTier } from '@/domain/plan';
 import { runCloudSync } from '@/data/subscription';
 import { loadSession, sendEmailOtp, signOutCloud, verifyEmailOtp } from '@/data/syncAuth';
 import { getSupabase } from '@/lib/supabase';
@@ -30,6 +36,7 @@ export default function SettingsScreen() {
   const { isPro, tier, freeRecordLimit, setTier } = useSubscription();
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [billingNotice, setBillingNotice] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [cloudEmail, setCloudEmail] = useState('');
   const [cloudCode, setCloudCode] = useState('');
@@ -38,6 +45,7 @@ export default function SettingsScreen() {
   const [purchaseBusy, setPurchaseBusy] = useState(false);
   const [proPickerOpen, setProPickerOpen] = useState(false);
   const [proPickerNotice, setProPickerNotice] = useState<string | null>(null);
+  const [rustorePurchaseId, setRustorePurchaseId] = useState('');
   const [cloudWarnOpen, setCloudWarnOpen] = useState(false);
   const cloudEnabled = isSupabaseConfigured();
   const devTools = showDevTierTools();
@@ -86,6 +94,7 @@ export default function SettingsScreen() {
       const session = await verifyEmailOtp(cloudEmail, cloudCode);
       setSignedInEmail(session.user.email ?? cloudEmail);
       setCloudCode('');
+      await runCloudSync(db);
       setNotice(text.syncDone);
     } catch (caught) {
       setNotice(translateError(caught, text, text.syncFailed));
@@ -117,6 +126,7 @@ export default function SettingsScreen() {
     if (purchaseBusy) return;
     setPurchaseBusy(true);
     setNotice(null);
+    setBillingNotice(null);
     if (options?.promoFlow) setProPickerNotice(null);
     try {
       const nextTier = await purchase();
@@ -124,21 +134,32 @@ export default function SettingsScreen() {
       if (nextTier === 'pro') {
         setProPickerOpen(false);
         setProPickerNotice(null);
-        setNotice(text.proPurchaseSuccess);
+        setBillingNotice(text.proPurchaseSuccess);
       } else {
-        setNotice(text.proRestoreNone);
+        setBillingNotice(text.proRestoreNone);
       }
     } catch (caught) {
       if (caught instanceof RuStoreBillingError && caught.code === 'cancelled') {
         const message = text.proPurchaseCancelled;
         if (options?.promoFlow) setProPickerNotice(message);
-        else setNotice(message);
+        else setBillingNotice(message);
       } else if (caught instanceof RuStoreBillingError && caught.code === 'promo_not_found') {
         setProPickerNotice(text.promoNotFound);
+      } else if (caught instanceof RuStoreBillingError && caught.code === 'payment_pending') {
+        const message = text.proPurchasePending;
+        if (options?.promoFlow) setProPickerNotice(message);
+        else setBillingNotice(message);
+      } else if (
+        caught instanceof RuStoreBillingError &&
+        (caught.code === 'payment_failed' || caught.code === 'unknown')
+      ) {
+        const message = text.proPurchaseInterrupted;
+        if (options?.promoFlow) setProPickerNotice(message);
+        else setBillingNotice(message);
       } else {
         const message = translateError(caught, text, text.proPurchaseFailed);
         if (options?.promoFlow) setProPickerNotice(message);
-        else setNotice(message);
+        else setBillingNotice(message);
       }
     } finally {
       setPurchaseBusy(false);
@@ -151,6 +172,49 @@ export default function SettingsScreen() {
 
   const applyPromo = (code: string) => {
     void finishProPurchase(() => purchaseProPromoSubscription(code), { promoFlow: true });
+  };
+
+  const confirmProByPurchaseId = async () => {
+    if (purchaseBusy || !isRuStoreBuild() || !rustorePurchaseId.trim()) return;
+    setPurchaseBusy(true);
+    setBillingNotice(null);
+    setProPickerOpen(false);
+    try {
+      const nextTier = await activateProSubscriptionByPurchaseId(rustorePurchaseId);
+      await setTier(nextTier);
+      setRustorePurchaseId('');
+      setBillingNotice(text.proPurchaseSuccess);
+    } catch (caught) {
+      setBillingNotice(translateError(caught, text, text.proPurchaseFailed));
+    } finally {
+      setPurchaseBusy(false);
+    }
+  };
+
+  const checkProPayment = async () => {
+    if (purchaseBusy || !isRuStoreBuild()) return;
+    setPurchaseBusy(true);
+    setBillingNotice(null);
+    setProPickerOpen(false);
+    try {
+      const result = await checkRuStoreProSubscription();
+      if (isProTier(result.tier)) {
+        await setTier(result.tier);
+        setBillingNotice(text.proPurchaseSuccess);
+      } else if (result.pending) {
+        setBillingNotice(text.proPurchasePending);
+      } else if (result.paidUnknownProductIds.length > 0) {
+        setBillingNotice(text.proRestoreProductMismatch(result.paidUnknownProductIds[0]!));
+      } else if (!result.sawAnyPurchase) {
+        setBillingNotice(text.proRestoreNoSdkPurchases);
+      } else {
+        setBillingNotice(text.proRestoreNone);
+      }
+    } catch (caught) {
+      setBillingNotice(translateError(caught, text, text.proPurchaseFailed));
+    } finally {
+      setPurchaseBusy(false);
+    }
   };
 
   const syncNow = async () => {
@@ -220,6 +284,35 @@ export default function SettingsScreen() {
               onPress={() => (isRuStoreBuild() ? openProPlanPicker() : void upgradePro('pro_month'))}
               disabled={purchaseBusy}
             />
+            {isRuStoreBuild() ? (
+              <>
+                <Button
+                  label={purchaseBusy ? text.proCheckingPayment : text.proCheckPayment}
+                  tone="quiet"
+                  onPress={() => void checkProPayment()}
+                  disabled={purchaseBusy}
+                />
+                <Text style={styles.hint}>{text.proPurchaseIdHint}</Text>
+                <TextInput
+                  accessibilityLabel={text.proPurchaseIdPlaceholder}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!purchaseBusy}
+                  onChangeText={setRustorePurchaseId}
+                  placeholder={text.proPurchaseIdPlaceholder}
+                  placeholderTextColor={theme.muted}
+                  style={styles.input}
+                  value={rustorePurchaseId}
+                />
+                <Button
+                  label={text.proPurchaseIdApply}
+                  tone="quiet"
+                  onPress={() => void confirmProByPurchaseId()}
+                  disabled={purchaseBusy || !rustorePurchaseId.trim()}
+                />
+              </>
+            ) : null}
+            {billingNotice ? <Text style={styles.billingNotice}>{billingNotice}</Text> : null}
           </>
         ) : (
           <>
@@ -357,6 +450,7 @@ const styles = StyleSheet.create({
   },
   planLead: { color: theme.ink, fontSize: 15, lineHeight: 22 },
   planBullet: { color: theme.muted, fontSize: 14, lineHeight: 20 },
+  billingNotice: { color: theme.danger, fontSize: 14, lineHeight: 20 },
   label: { color: theme.muted, fontSize: 13, fontWeight: '600', marginTop: 8 },
   field: {
     alignItems: 'center',

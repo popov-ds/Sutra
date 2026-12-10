@@ -66,6 +66,17 @@ CREATE TABLE IF NOT EXISTS sync_outbox (
 );
 `;
 
+export const MIGRATION_V3 = `
+ALTER TABLE purchases ADD COLUMN received_on TEXT;
+
+UPDATE tasks
+SET deleted_at = datetime('now'), updated_at = datetime('now'), sync_status = 'pending'
+WHERE purchase_id IS NOT NULL
+  AND source IN ('purchase_cascade', 'reorder')
+  AND status IN ('pending', 'overdue')
+  AND deleted_at IS NULL;
+`;
+
 export const MIGRATION_V2 = `
 CREATE TABLE IF NOT EXISTS client_requests (
   id TEXT PRIMARY KEY NOT NULL,

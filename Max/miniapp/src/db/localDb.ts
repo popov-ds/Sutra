@@ -1,11 +1,11 @@
 import initSqlJs, { type Database, type SqlValue } from "sql.js";
 import sqlWasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import { courseEndsOn } from "../domain/touchPlan.js";
-import { todayIso } from "../domain/dates.js";
+import { assertIsoDate, todayIso } from "../domain/dates.js";
 import { createId, nowIso } from "../domain/ids.js";
 import {
   buildPartnershipTask,
-  buildPurchaseTasks,
+  buildPurchaseTasksWithBackdate,
   shouldCancelPartnershipWindow,
   shouldSchedulePartnershipWindow,
   type TaskDraft,
@@ -35,6 +35,27 @@ LEFT JOIN products p ON p.id = pu.product_id AND p.deleted_at IS NULL
 WHERE t.deleted_at IS NULL AND c.deleted_at IS NULL`;
 
 let db: Database | null = null;
+
+function purchasesHasReceivedOn(database: Database): boolean {
+  const result = database.exec("PRAGMA table_info(purchases)");
+  const rows = result[0]?.values ?? [];
+  return rows.some((row) => String(row[1]) === "received_on");
+}
+
+function migratePurchasesReceivedOn(database: Database): void {
+  if (purchasesHasReceivedOn(database)) return;
+  const ts = nowIso();
+  database.run("ALTER TABLE purchases ADD COLUMN received_on TEXT");
+  database.run(
+    `UPDATE tasks
+     SET deleted_at = ?, updated_at = ?
+     WHERE purchase_id IS NOT NULL
+       AND source IN ('purchase_cascade', 'reorder')
+       AND status IN ('pending', 'overdue')
+       AND deleted_at IS NULL`,
+    [ts, ts],
+  );
+}
 
 export function resetInMemoryLocalDb(): void {
   if (!db) return;
@@ -98,6 +119,7 @@ export async function getLocalDb(): Promise<Database> {
   try {
     db = saved ? new SQL.Database(saved) : new SQL.Database();
     db.run(SCHEMA_SQL);
+    migratePurchasesReceivedOn(db);
   } catch (err) {
     resetInMemoryLocalDb();
     if (saved) {
@@ -342,9 +364,18 @@ export async function getClient(clientId: string): Promise<ClientRecord | null> 
   };
 }
 
+export type PurchaseListItem = {
+  id: string;
+  productId: string;
+  productName: string;
+  purchasedOn: string;
+  receivedOn: string | null;
+  courseEndsOn: string;
+};
+
 export type ClientCard = {
   client: ClientRecord;
-  purchases: Array<{ id: string; productId: string; productName: string; purchasedOn: string; courseEndsOn: string }>;
+  purchases: PurchaseListItem[];
   tasks: TaskListItem[];
 };
 
@@ -495,30 +526,23 @@ export async function deleteClientRecord(clientId: string): Promise<void> {
   database.run(`UPDATE clients SET deleted_at=?, updated_at=? WHERE id=?`, [ts, ts, clientId]);
 }
 
-export async function listPurchasesForClient(clientId: string): Promise<
-  Array<{ id: string; productId: string; productName: string; purchasedOn: string; courseEndsOn: string }>
-> {
+export async function listPurchasesForClient(clientId: string): Promise<PurchaseListItem[]> {
   const database = await getLocalDb();
   const stmt = database.prepare(
-    `SELECT pu.id, pu.product_id, pu.purchased_on, pr.name AS product_name, pr.duration_days
+    `SELECT pu.id, pu.product_id, pu.purchased_on, pu.received_on, pr.name AS product_name, pr.duration_days
      FROM purchases pu
      JOIN products pr ON pr.id = pu.product_id
      WHERE pu.client_id = ? AND pu.deleted_at IS NULL AND pr.deleted_at IS NULL
      ORDER BY pu.purchased_on DESC`,
   );
   stmt.bind([clientId]);
-  const out: Array<{
-    id: string;
-    productId: string;
-    productName: string;
-    purchasedOn: string;
-    courseEndsOn: string;
-  }> = [];
+  const out: PurchaseListItem[] = [];
   while (stmt.step()) {
     const row = stmt.getAsObject() as {
       id: string;
       product_id: string;
       purchased_on: string;
+      received_on: string | null;
       product_name: string;
       duration_days: number;
     };
@@ -527,6 +551,7 @@ export async function listPurchasesForClient(clientId: string): Promise<
       productId: row.product_id,
       productName: row.product_name,
       purchasedOn: row.purchased_on,
+      receivedOn: row.received_on ?? null,
       courseEndsOn: courseEndsOn(row.purchased_on, row.duration_days),
     });
   }
@@ -534,11 +559,97 @@ export async function listPurchasesForClient(clientId: string): Promise<
   return out;
 }
 
+type PurchaseJoinRow = {
+  id: string;
+  client_id: string;
+  product_id: string;
+  purchased_on: string;
+  received_on: string | null;
+  product_name: string;
+  duration_days: number;
+};
+
+function requirePurchaseUnlocked(database: Database, purchaseId: string): PurchaseJoinRow {
+  const stmt = database.prepare(
+    `SELECT pu.id, pu.client_id, pu.product_id, pu.purchased_on, pu.received_on,
+            pr.name AS product_name, pr.duration_days
+     FROM purchases pu
+     JOIN products pr ON pr.id = pu.product_id
+     WHERE pu.id = ? AND pu.deleted_at IS NULL AND pr.deleted_at IS NULL`,
+  );
+  stmt.bind([purchaseId]);
+  if (!stmt.step()) {
+    stmt.free();
+    throw new DomainError("purchase_not_found");
+  }
+  const row = stmt.getAsObject() as PurchaseJoinRow;
+  stmt.free();
+  return row;
+}
+
+function syncPurchaseTouchTasksUnlocked(
+  database: Database,
+  row: PurchaseJoinRow,
+  receivedOn: string,
+  timestamp: string,
+): TaskDraft[] {
+  const today = todayIso();
+  const drafts = buildPurchaseTasksWithBackdate(
+    {
+      purchaseId: row.id,
+      clientId: row.client_id,
+      product: { name: row.product_name, durationDays: row.duration_days },
+      purchasedOn: row.purchased_on,
+      touchAnchorOn: receivedOn,
+    },
+    today,
+  );
+  const draftByKey = new Map(drafts.map((task) => [task.dedupeKey, task]));
+
+  const stmt = database.prepare(
+    `SELECT id, dedupe_key, status, deleted_at FROM tasks
+     WHERE purchase_id = ? AND source IN ('purchase_cascade', 'reorder')`,
+  );
+  stmt.bind([row.id]);
+  const existing: Array<{ id: string; dedupe_key: string; status: string; deleted_at: string | null }> = [];
+  while (stmt.step()) {
+    existing.push(stmt.getAsObject() as { id: string; dedupe_key: string; status: string; deleted_at: string | null });
+  }
+  stmt.free();
+
+  for (const draft of drafts) {
+    const prev = existing.find((t) => t.dedupe_key === draft.dedupeKey && !t.deleted_at);
+    if (prev?.status === "done") continue;
+    if (prev) {
+      database.run(
+        `UPDATE tasks
+         SET touch_on = ?, title = ?, details = ?, status = 'pending', updated_at = ?, deleted_at = NULL
+         WHERE id = ?`,
+        [draft.touchOn, draft.title, draft.details, timestamp, prev.id],
+      );
+      continue;
+    }
+    insertTaskUnlocked(database, draft, timestamp);
+  }
+
+  for (const prev of existing) {
+    if (prev.deleted_at || prev.status === "done") continue;
+    if (draftByKey.has(prev.dedupe_key)) continue;
+    database.run(`UPDATE tasks SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, [
+      timestamp,
+      timestamp,
+      prev.id,
+    ]);
+  }
+
+  return drafts;
+}
+
 export async function recordPurchaseForClient(
   clientId: string,
   productId: string,
   purchasedOn?: string,
-): Promise<TaskDraft[]> {
+): Promise<void> {
   const database = await getLocalDb();
   const day = purchasedOn ?? todayIso();
   const ts = nowIso();
@@ -550,26 +661,28 @@ export async function recordPurchaseForClient(
     productStmt.free();
     throw new DomainError("product_not_found");
   }
-  const product = productStmt.getAsObject() as { name: string; duration_days: number };
   productStmt.free();
 
   const purchaseId = createId();
   database.run(
-    `INSERT INTO purchases (id, client_id, product_id, purchased_on, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO purchases (id, client_id, product_id, purchased_on, received_on, created_at, updated_at)
+     VALUES (?, ?, ?, ?, NULL, ?, ?)`,
     [purchaseId, clientId, productId, day, ts, ts],
   );
+}
 
-  const drafts = buildPurchaseTasks({
+export async function setPurchaseReceivedOn(purchaseId: string, receivedOn: string): Promise<void> {
+  const database = await getLocalDb();
+  const received = assertIsoDate(receivedOn);
+  const row = requirePurchaseUnlocked(database, purchaseId);
+  const ts = nowIso();
+  if (row.received_on === received) return;
+  database.run(`UPDATE purchases SET received_on = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, [
+    received,
+    ts,
     purchaseId,
-    clientId,
-    product: { name: product.name, durationDays: product.duration_days },
-    purchasedOn: day,
-  });
-  for (const task of drafts) {
-    insertTaskUnlocked(database, task, ts);
-  }
-  return drafts;
+  ]);
+  syncPurchaseTouchTasksUnlocked(database, { ...row, received_on: received }, received, ts);
 }
 
 export async function deletePurchaseRecord(purchaseId: string): Promise<void> {

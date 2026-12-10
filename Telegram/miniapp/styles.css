@@ -1114,6 +1114,17 @@ body.app-cloud #screen {
   cursor: default;
 }
 
+.purchase-row--awaiting {
+  border: 2px solid #c45f12;
+}
+
+.purchase-awaiting {
+  color: #c45f12;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 4px 0 0;
+}
+
 .material-symbols-outlined {
   font-family: "Material Symbols Outlined";
   font-weight: 500;

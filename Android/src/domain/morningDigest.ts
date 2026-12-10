@@ -3,7 +3,8 @@ import type { TaskCategory } from './types';
 
 export const MORNING_DIGEST_HOUR = 9;
 export const DIGEST_HORIZON_DAYS = 14;
-export const DIGEST_TASK_LIMIT = 6;
+/** Android NotificationCompat обрезает текст полей ~5120 символов. */
+export const DIGEST_BODY_MAX_CHARS = 5000;
 
 export type DigestTask = {
   clientName: string;
@@ -26,6 +27,16 @@ type DigestCopy = {
   more: (count: number) => string;
 };
 
+function formatDigestLine(task: DigestTask): string {
+  const product = task.productName ? `, ${task.productName}` : '';
+  return `• ${task.clientName}${product}: ${task.title}`;
+}
+
+function moreLine(hidden: number, copy?: DigestCopy): string {
+  return copy ? copy.more(hidden) : `• и ещё ${hidden}`;
+}
+
+/** Все касания дня; «и ещё N» только если тело не влезает в лимит ОС. */
 export function buildMorningDigest(
   day: string,
   tasks: DigestTask[],
@@ -33,12 +44,27 @@ export function buildMorningDigest(
 ): { title: string; body: string } | null {
   if (tasks.length === 0) return null;
 
-  const lines = tasks.slice(0, DIGEST_TASK_LIMIT).map((task) => {
-    const product = task.productName ? `, ${task.productName}` : '';
-    return `• ${task.clientName}${product}: ${task.title}`;
-  });
-  const hidden = tasks.length - DIGEST_TASK_LIMIT;
-  if (hidden > 0) lines.push(copy ? copy.more(hidden) : `• и ещё ${hidden}`);
+  const allLines = tasks.map(formatDigestLine);
+  const fullBody = allLines.join('\n');
+  if (fullBody.length <= DIGEST_BODY_MAX_CHARS) {
+    return {
+      title: copy?.title ?? `Касания на ${formatRuDateLong(day)}`,
+      body: fullBody,
+    };
+  }
+
+  const lines: string[] = [];
+  for (let i = 0; i < allLines.length; i += 1) {
+    const hidden = allLines.length - i;
+    const tail = hidden > 0 ? moreLine(hidden, copy) : '';
+    const next = [...lines, allLines[i]].join('\n');
+    const withTail = tail ? `${next}\n${tail}` : next;
+    if (withTail.length > DIGEST_BODY_MAX_CHARS && lines.length > 0) {
+      lines.push(moreLine(allLines.length - lines.length, copy));
+      break;
+    }
+    lines.push(allLines[i]);
+  }
 
   return {
     title: copy?.title ?? `Касания на ${formatRuDateLong(day)}`,

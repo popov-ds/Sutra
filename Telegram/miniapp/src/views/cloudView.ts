@@ -9,7 +9,6 @@ import {
   sendEmailOtp,
   verifyEmailOtp,
 } from "../sync/cloudSync.js";
-
 type CloudUiState = {
   email: string;
   code: string;
@@ -17,6 +16,13 @@ type CloudUiState = {
   notice: string | null;
   signedInEmail: string | null;
 };
+
+function cloudLinkFailureNotice(t: UiStrings, err: unknown): string {
+  const code = err instanceof Error ? err.message : "";
+  if (code === "pro_required") return t.cloudProOnly;
+  if (code === "open_from_telegram") return t.openFromTelegram;
+  return t.cloudLinkFailed;
+}
 
 export async function renderCloudView(
   screen: HTMLElement,
@@ -79,7 +85,7 @@ export async function renderCloudView(
 
   let dock: string | undefined;
   if (!embedded) {
-    const insideMax = isOpenedInsideMax();
+    const insideMax = isOpenedInsideTelegram();
     dock = insideMax
       ? `<button type="button" class="cloud-btn cloud-btn--ghost" data-act="back">
       <span class="material-symbols-outlined" aria-hidden="true">close</span>
@@ -138,8 +144,17 @@ export async function renderCloudView(
         try {
           const { data } = await verifyEmailOtp(supabase, email, code);
           const signed = data.user?.email ?? email;
-          void reportCloudLinkToBot(supabase);
-          onState({ busy: false, signedInEmail: signed, notice: null });
+          let notice: string | null = null;
+          try {
+            await reportCloudLinkToBot(supabase, {
+              session: data.session,
+              user: data.user,
+              cloudEmail: signed,
+            });
+          } catch (linkErr) {
+            notice = cloudLinkFailureNotice(t, linkErr);
+          }
+          onState({ busy: false, signedInEmail: signed, notice });
         } catch (err) {
           onState({
           busy: false,
@@ -156,9 +171,14 @@ export async function renderCloudView(
     void (async () => {
       onState({ busy: true, notice: null });
       try {
-        const result = await runCloudSync(supabase);
-        void reportCloudLinkToBot(supabase);
-        onState({ busy: false, notice: t.cloudSyncOk(result) });
+        const result = await runCloudSync(supabase, { fullPush: true });
+        let notice: string = t.cloudSyncOk(result);
+        try {
+          await reportCloudLinkToBot(supabase);
+        } catch (linkErr) {
+          notice = `${notice} ${cloudLinkFailureNotice(t, linkErr)}`;
+        }
+        onState({ busy: false, notice });
       } catch (err) {
         onState({
           busy: false,
@@ -174,7 +194,6 @@ export async function renderCloudView(
       onState({ busy: true, notice: null });
       try {
         await supabase.auth.signOut();
-        void reportCloudLinkToBot(supabase);
         onState({ busy: false, signedInEmail: null, code: "", notice: t.cloudSignedOut });
       } catch (err) {
         onState({
@@ -198,7 +217,9 @@ export async function refreshCloudSession(
   const supabase = getSupabase(me.supabaseUrl, me.supabaseAnonKey);
   const { data } = await supabase.auth.getSession();
   onSignedIn(data.session?.user.email ?? null);
-  if (data.session?.user.id) void reportCloudLinkToBot(supabase);
+  if (data.session?.user.id) {
+    void reportCloudLinkToBot(supabase).catch((err) => console.warn("reportCloudLink:", err));
+  }
 }
 
 function escapeHtml(s: string): string {

@@ -6,6 +6,10 @@
   --service: #0f6e6b;
   --card: #fff;
   --line: #e0dbd2;
+  --app-safe-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    var(--tg-content-safe-area-inset-bottom, 0px)
+  );
 }
 
 * {
@@ -292,7 +296,7 @@ input.input--placeholder-muted::placeholder {
   flex-shrink: 0;
   background: var(--card);
   border-top: 1px solid var(--line);
-  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 10px calc(8px + var(--app-safe-bottom));
 }
 
 .tabs.tabs--hidden {
@@ -939,7 +943,7 @@ body.app-cloud {
 
 body.app-cloud #screen {
   flex: 1;
-  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding: 16px 16px calc(16px + var(--app-safe-bottom));
 }
 
 .section-title--overdue {
@@ -974,7 +978,7 @@ body.app-cloud #screen {
   border-radius: 0;
   display: flex;
   flex-direction: column;
-  padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 14px calc(12px + var(--app-safe-bottom));
 }
 
 .catalog-header {
@@ -1108,6 +1112,17 @@ body.app-cloud #screen {
 
 .purchase-row .list-row-main {
   cursor: default;
+}
+
+.purchase-row--awaiting {
+  border: 2px solid #c45f12;
+}
+
+.purchase-awaiting {
+  color: #c45f12;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 4px 0 0;
 }
 
 .material-symbols-outlined {

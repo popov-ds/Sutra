@@ -35,52 +35,20 @@ function syncLog(step: string, detail?: unknown): void {
   }
 }
 
-export async function runCloudSyncWithSupabase(db: SQLiteDatabase): Promise<void> {
+async function requireSyncClient(): Promise<{ client: ReturnType<typeof getSupabase>; userId: string }> {
   if (!isSupabaseConfigured()) {
     throw new DomainError('Облако не настроено');
   }
   const session = await requireSyncSession();
-  const userId = session.user.id;
-  const client = getSupabase();
-  const cursor = await loadSyncCursor(db);
-  syncLog('start', { userId: userId.slice(0, 8), cursor });
+  return { client: getSupabase(), userId: session.user.id };
+}
 
-  const outbox = await listOutboxEntries(db);
-  syncLog('outbox', { count: outbox.length });
-  const packages: PushPackage[] = [];
-  for (const entry of outbox) {
-    const record = await hydrateForPush(db, entry);
-    if (!record) continue;
-    packages.push({ outboxId: entry.id, entity: entry.entity, op: entry.op, record });
-  }
-
-  let pushedIds: string[];
-  try {
-    pushedIds = await pushToSupabase(client, userId, packages);
-    syncLog('push', { packages: packages.length, acked: pushedIds.length });
-  } catch (error) {
-    syncLog('push_error', error);
-    throw error;
-  }
-
-  let pulled: Awaited<ReturnType<typeof pullFromSupabase>>;
-  try {
-    pulled = await pullFromSupabase(client, userId, cursor);
-    syncLog('pull', { changes: pulled.changes.length, cursor: pulled.cursor });
-  } catch (error) {
-    syncLog('pull_error', error);
-    throw error;
-  }
-
-  let changed = pushedIds.length > 0;
-  await enqueueWrite(db, async () => {
-    if (pushedIds.length > 0) {
-      for (const id of pushedIds) {
-        await db.runAsync('DELETE FROM sync_outbox WHERE id = ?', id);
-      }
-    }
-  });
-
+async function applyPull(
+  db: SQLiteDatabase,
+  pulled: Awaited<ReturnType<typeof pullFromSupabase>>,
+  previousCursor: string | null,
+): Promise<boolean> {
+  let changed = false;
   if (pulled.changes.length > 0) {
     await enqueueWrite(db, async () => {
       const ordered = sortRemoteChangesForApply(pulled.changes);
@@ -94,11 +62,65 @@ export async function runCloudSyncWithSupabase(db: SQLiteDatabase): Promise<void
         await saveSyncCursor(db, pulled.cursor);
       }
     });
-  } else if (pulled.cursor && pulled.cursor !== (cursor ?? '')) {
+  } else if (pulled.cursor && pulled.cursor !== (previousCursor ?? '')) {
     await saveSyncCursor(db, pulled.cursor);
   }
+  return changed;
+}
 
+/** Сначала облако → локально (как в mini app). */
+export async function runCloudSyncPullWithSupabase(db: SQLiteDatabase): Promise<void> {
+  const { client, userId } = await requireSyncClient();
+  const cursor = await loadSyncCursor(db);
+  syncLog('pull_start', { userId: userId.slice(0, 8), cursor });
+
+  let pulled: Awaited<ReturnType<typeof pullFromSupabase>>;
+  try {
+    pulled = await pullFromSupabase(client, userId, cursor);
+    syncLog('pull', { changes: pulled.changes.length, cursor: pulled.cursor });
+  } catch (error) {
+    syncLog('pull_error', error);
+    throw error;
+  }
+
+  const changed = await applyPull(db, pulled, cursor);
   if (changed) emitDataChanged();
+}
+
+/** Outbox → Supabase. */
+export async function runCloudSyncPushWithSupabase(db: SQLiteDatabase): Promise<void> {
+  const { client, userId } = await requireSyncClient();
+  syncLog('push_start', { userId: userId.slice(0, 8) });
+
+  const outbox = await listOutboxEntries(db);
+  syncLog('outbox', { count: outbox.length });
+  const packages: PushPackage[] = [];
+  for (const entry of outbox) {
+    const record = await hydrateForPush(db, entry);
+    if (!record) continue;
+    packages.push({ outboxId: entry.id, entity: entry.entity, op: entry.op, record });
+  }
+  if (packages.length === 0) return;
+
+  let pushedIds: string[];
+  try {
+    pushedIds = await pushToSupabase(client, userId, packages);
+    syncLog('push', { packages: packages.length, acked: pushedIds.length });
+  } catch (error) {
+    syncLog('push_error', error);
+    throw error;
+  }
+
+  await enqueueWrite(db, async () => {
+    for (const id of pushedIds) {
+      await db.runAsync('DELETE FROM sync_outbox WHERE id = ?', id);
+    }
+  });
+}
+
+export async function runCloudSyncWithSupabase(db: SQLiteDatabase): Promise<void> {
+  await runCloudSyncPullWithSupabase(db);
+  await runCloudSyncPushWithSupabase(db);
 }
 
 async function applyRemoteChange(db: SQLiteDatabase, change: RemoteChange): Promise<boolean> {
@@ -134,6 +156,38 @@ async function resolveClientRequestId(
   return row?.id ?? null;
 }
 
+async function cascadeDeleteForClient(
+  db: SQLiteDatabase,
+  clientId: string,
+  timestamp: string,
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE tasks SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE client_id = ? AND deleted_at IS NULL`,
+    timestamp,
+    timestamp,
+    clientId,
+  );
+  await db.runAsync(
+    `UPDATE purchases SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE client_id = ? AND deleted_at IS NULL`,
+    timestamp,
+    timestamp,
+    clientId,
+  );
+}
+
+async function cascadeDeleteTasksForPurchase(
+  db: SQLiteDatabase,
+  purchaseId: string,
+  timestamp: string,
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE tasks SET deleted_at = ?, updated_at = ?, sync_status = 'pending' WHERE purchase_id = ? AND deleted_at IS NULL`,
+    timestamp,
+    timestamp,
+    purchaseId,
+  );
+}
+
 async function applyClient(
   db: SQLiteDatabase,
   row: Record<string, unknown>,
@@ -165,6 +219,7 @@ async function applyClient(
       deletedAt,
       id,
     );
+    if (deletedAt) await cascadeDeleteForClient(db, id, remoteUpdated);
   } else if (!deletedAt) {
     await db.runAsync(
       `INSERT INTO clients
@@ -292,24 +347,27 @@ async function applyPurchase(
 
   if (local) {
     await db.runAsync(
-      `UPDATE purchases SET client_id = ?, product_id = ?, purchased_on = ?, created_at = ?, updated_at = ?, deleted_at = ?, sync_status = 'synced'
+      `UPDATE purchases SET client_id = ?, product_id = ?, purchased_on = ?, received_on = ?, created_at = ?, updated_at = ?, deleted_at = ?, sync_status = 'synced'
        WHERE id = ?`,
       clientId,
       productId,
       String(row.purchased_on),
+      row.received_on == null || row.received_on === '' ? null : String(row.received_on),
       String(row.created_at),
       remoteUpdated,
       deletedAt,
       id,
     );
+    if (deletedAt) await cascadeDeleteTasksForPurchase(db, id, remoteUpdated);
   } else if (!deletedAt) {
     await db.runAsync(
-      `INSERT INTO purchases (id, client_id, product_id, purchased_on, created_at, updated_at, deleted_at, sync_status)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, 'synced')`,
+      `INSERT INTO purchases (id, client_id, product_id, purchased_on, received_on, created_at, updated_at, deleted_at, sync_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'synced')`,
       id,
       clientId,
       productId,
       String(row.purchased_on),
+      row.received_on == null || row.received_on === '' ? null : String(row.received_on),
       String(row.created_at),
       remoteUpdated,
     );
