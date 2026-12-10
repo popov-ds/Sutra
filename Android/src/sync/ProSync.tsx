@@ -1,9 +1,10 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useRef, useState } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 
 import { subscribeData } from '@/data/events';
 import { loadSession } from '@/data/syncAuth';
-import { runCloudSync, runCloudSyncPull } from '@/data/subscription';
+import { runCloudSync, runCloudSyncPull, runCloudSyncPullIfStale } from '@/data/subscription';
 import { getSupabase } from '@/lib/supabase';
 import { isSupabaseConfigured } from '@/lib/supabaseConfig';
 import { useSubscription } from '@/subscription/SubscriptionProvider';
@@ -11,6 +12,7 @@ import { attachCloudSyncRealtime } from '@/sync/cloudRealtime';
 
 const SYNC_DEBOUNCE_MS = 1500;
 const REMOTE_PULL_DEBOUNCE_MS = 400;
+const REVISION_POLL_MS = 5000;
 
 export function ProSync() {
   const db = useSQLiteContext();
@@ -20,6 +22,7 @@ export function ProSync() {
   const pullTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncTailRef = useRef<Promise<void>>(Promise.resolve());
   const detachRealtimeRef = useRef<(() => void) | null>(null);
+  const revisionPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
@@ -39,6 +42,10 @@ export function ProSync() {
     if (!isPro || !cloudSignedIn) {
       detachRealtimeRef.current?.();
       detachRealtimeRef.current = null;
+      if (revisionPollRef.current) {
+        clearInterval(revisionPollRef.current);
+        revisionPollRef.current = null;
+      }
       return;
     }
 
@@ -49,6 +56,13 @@ export function ProSync() {
     const runSync = () => runCloudSync(db).catch(logSyncError);
 
     const runPull = () => runCloudSyncPull(db).catch(logSyncError);
+
+    const checkRevision = () =>
+      runCloudSyncPullIfStale(db)
+        .then((pulled) => {
+          if (!pulled) return;
+        })
+        .catch(logSyncError);
 
     const scheduleSync = () => {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
@@ -66,6 +80,10 @@ export function ProSync() {
       }, REMOTE_PULL_DEBOUNCE_MS);
     };
 
+    const scheduleRevisionCheck = () => {
+      syncTailRef.current = syncTailRef.current.then(checkRevision).catch(logSyncError);
+    };
+
     void loadSession().then((session) => {
       const userId = session?.user?.id;
       if (!userId) return;
@@ -74,13 +92,27 @@ export function ProSync() {
     });
 
     syncTailRef.current = syncTailRef.current.then(runSync).catch(logSyncError);
+    scheduleRevisionCheck();
+
+    const appStateSub = AppState.addEventListener('change', (state: AppStateStatus) => {
+      if (state === 'active') scheduleRevisionCheck();
+    });
+
+    revisionPollRef.current = setInterval(() => {
+      if (AppState.currentState === 'active') scheduleRevisionCheck();
+    }, REVISION_POLL_MS);
 
     const unsubscribe = subscribeData(scheduleSync);
 
     return () => {
       unsubscribe();
+      appStateSub.remove();
       detachRealtimeRef.current?.();
       detachRealtimeRef.current = null;
+      if (revisionPollRef.current) {
+        clearInterval(revisionPollRef.current);
+        revisionPollRef.current = null;
+      }
       if (syncTimerRef.current) {
         clearTimeout(syncTimerRef.current);
         syncTimerRef.current = null;

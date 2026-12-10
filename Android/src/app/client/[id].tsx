@@ -15,6 +15,8 @@ import { CatalogPickerModal } from '@/ui/catalog/CatalogPickerModal';
 import { CatalogSelectField } from '@/ui/catalog/CatalogSelectField';
 import { ScreenFooter, useScreenFooterScrollPad } from '@/ui/ScreenFooter';
 import { PurchaseReceiveModal } from '@/ui/PurchaseReceiveModal';
+import { formatPhoneRuInput, phoneDigitsForSave } from '@/lib/phoneMask';
+import { PhoneField } from '@/ui/PhoneField';
 import { theme } from '@/ui/theme';
 import { Button, Field, Notice, SectionTitle, TaskCard } from '@/ui/ui';
 import { useLoader } from '@/ui/useLoader';
@@ -95,7 +97,7 @@ export default function ClientCardScreen() {
     try {
       const updated = await updateClientProfile(db, clientId, {
         name: draft.name,
-        phone: draft.phone,
+        phone: phoneDigitsForSave(draft.phone),
         clientRequestId: draft.clientRequestId,
         additionalInfo: draft.additionalInfo,
       });
@@ -121,11 +123,10 @@ export default function ClientCardScreen() {
           {draft ? (
             <>
               <Field label={text.name} value={draft.name} onChangeText={(name) => setDraft({ ...draft, name })} />
-              <Field
+              <PhoneField
                 label={text.phone}
                 value={draft.phone}
                 onChangeText={(phone) => setDraft({ ...draft, phone })}
-                keyboardType="phone-pad"
               />
               {draft.phone ? (
                 <Pressable onPress={() => void Linking.openURL(`tel:${draft.phone.replace(/[^\d+]/g, '')}`)}>
@@ -292,7 +293,7 @@ export default function ClientCardScreen() {
 function toDraft(client: Client): Draft {
   return {
     name: client.name,
-    phone: client.phone,
+    phone: client.phone ? formatPhoneRuInput(client.phone) : '+7',
     status: client.status,
     clientRequestId: client.clientRequestId,
     additionalInfo: client.additionalInfo,

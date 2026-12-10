@@ -9,6 +9,11 @@ import { getSupabase } from '@/lib/supabase';
 import { isSupabaseConfigured } from '@/lib/supabaseConfig';
 import type { RemoteChange } from '@/sync/adapter';
 import { pullFromSupabase, pushToSupabase, type PushPackage } from '@/sync/supabaseAdapter';
+import {
+  fetchServerSyncRevision,
+  loadLocalSyncRevision,
+  persistLocalSyncRevisionFromServer,
+} from '@/sync/syncRevision';
 import { hydrateForPush, isRemoteNewer, listOutboxEntries, sortRemoteChangesForApply } from '@/sync/syncRecords';
 
 const CURSOR_KEY = 'sync_cursor';
@@ -85,6 +90,18 @@ export async function runCloudSyncPullWithSupabase(db: SQLiteDatabase): Promise<
 
   const changed = await applyPull(db, pulled, cursor);
   if (changed) emitDataChanged();
+
+  await persistLocalSyncRevisionFromServer(db, client, userId);
+}
+
+/** Лёгкая проверка revision; pull только если на сервере новее. */
+export async function runCloudSyncPullIfStaleWithSupabase(db: SQLiteDatabase): Promise<boolean> {
+  const { client, userId } = await requireSyncClient();
+  const local = await loadLocalSyncRevision(db);
+  const server = await fetchServerSyncRevision(client, userId);
+  if (server <= local) return false;
+  await runCloudSyncPullWithSupabase(db);
+  return true;
 }
 
 /** Outbox → Supabase. */
@@ -116,6 +133,8 @@ export async function runCloudSyncPushWithSupabase(db: SQLiteDatabase): Promise<
       await db.runAsync('DELETE FROM sync_outbox WHERE id = ?', id);
     }
   });
+
+  await persistLocalSyncRevisionFromServer(db, client, userId);
 }
 
 export async function runCloudSyncWithSupabase(db: SQLiteDatabase): Promise<void> {

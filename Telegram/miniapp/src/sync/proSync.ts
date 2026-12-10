@@ -1,14 +1,19 @@
 import type { MeResponse } from "../api.js";
 import { subscribeData } from "../data/events.js";
+import { getLocalDb } from "../db/localDb.js";
 import { attachCloudSyncRealtime } from "./cloudRealtime.js";
 import { getSupabase, runCloudSync, runCloudSyncPull } from "./cloudSync.js";
+import { fetchServerSyncRevision, loadLocalSyncRevision } from "./syncRevision.js";
 
 const DEBOUNCE_MS = 400;
+const REVISION_POLL_MS = 5000;
 
 let profile: MeResponse | null = null;
 let signedIn = false;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let remotePullTimer: ReturnType<typeof setTimeout> | null = null;
+let revisionPollTimer: ReturnType<typeof setInterval> | null = null;
+let onVisibilityForRevision: (() => void) | null = null;
 let syncRunning = false;
 let pendingAfterRun = false;
 let pendingPullAfterRun = false;
@@ -43,6 +48,17 @@ function clearRealtime(): void {
   }
 }
 
+function clearRevisionWatch(): void {
+  if (revisionPollTimer != null) {
+    clearInterval(revisionPollTimer);
+    revisionPollTimer = null;
+  }
+  if (onVisibilityForRevision) {
+    document.removeEventListener("visibilitychange", onVisibilityForRevision);
+    onVisibilityForRevision = null;
+  }
+}
+
 function scheduleAutoSync(delayMs = DEBOUNCE_MS): void {
   if (!canAutoSync()) return;
   clearDebounce();
@@ -59,6 +75,35 @@ function scheduleRemotePull(delayMs = DEBOUNCE_MS): void {
     remotePullTimer = null;
     void runAutoPull();
   }, delayMs);
+}
+
+async function runRevisionPullIfStale(): Promise<void> {
+  if (!canAutoSync()) return;
+  try {
+    const supabase = getSupabase(profile!.supabaseUrl!, profile!.supabaseAnonKey!);
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) return;
+    const db = await getLocalDb();
+    const local = loadLocalSyncRevision(db);
+    const server = await fetchServerSyncRevision(supabase, data.session.user.id);
+    if (server <= local) return;
+    scheduleRemotePull(0);
+  } catch (err) {
+    console.warn("Cloud sync revision check failed", err);
+  }
+}
+
+function startRevisionWatch(): void {
+  clearRevisionWatch();
+  if (!canAutoSync()) return;
+  const tick = () => {
+    if (document.visibilityState !== "visible") return;
+    void runRevisionPullIfStale();
+  };
+  onVisibilityForRevision = tick;
+  document.addEventListener("visibilitychange", tick);
+  revisionPollTimer = setInterval(tick, REVISION_POLL_MS);
+  tick();
 }
 
 async function runAutoPull(): Promise<void> {
@@ -116,14 +161,16 @@ async function setupRealtime(): Promise<void> {
   detachRealtime = attachCloudSyncRealtime(supabase, userId, () => scheduleRemotePull());
 }
 
-/** Pro + Supabase: полный sync при локальных правках; pull по Realtime с других устройств. */
+/** Pro + Supabase: локальный sync, Realtime и проверка revision при активации. */
 export function configureProSync(me: MeResponse, cloudSignedIn: boolean): void {
   profile = me;
   signedIn = cloudSignedIn;
   clearRealtime();
+  clearRevisionWatch();
   if (canAutoSync()) {
     scheduleAutoSync(0);
     void setupRealtime();
+    startRevisionWatch();
   }
 }
 

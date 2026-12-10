@@ -102,4 +102,10 @@ export async function runCloudSyncPush(db: SQLiteDatabase): Promise<void> {
   await runCloudSyncPushWithSupabase(db);
 }
 
+export async function runCloudSyncPullIfStale(db: SQLiteDatabase): Promise<boolean> {
+  await requireProTierUnlocked(db);
+  const { runCloudSyncPullIfStaleWithSupabase } = await import('@/data/cloudSync');
+  return runCloudSyncPullIfStaleWithSupabase(db);
+}
+
 export { FREE_RECORD_LIMIT };

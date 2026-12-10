@@ -4,6 +4,11 @@ import { emitDataChanged } from "../data/events.js";
 import { getLocalDb, persistDb } from "../db/localDb.js";
 import { applyRemoteChanges, loadLocalRowsForPush } from "./cloudApply.js";
 import { pullFromSupabase, upsertRecords } from "./supabaseAdapter.js";
+import {
+  fetchServerSyncRevision,
+  loadLocalSyncRevision,
+  persistLocalSyncRevisionFromServer,
+} from "./syncRevision.js";
 import { SYNC_ENTITIES, type RemoteRecord, type SyncEntity } from "./syncTypes.js";
 
 const CURSOR_KEY = "sync_cursor";
@@ -122,8 +127,26 @@ export async function runCloudSyncPull(supabase: SupabaseClient): Promise<number
     await persistDb();
   }
 
+  await persistLocalSyncRevisionFromServer(supabase, userId, db);
+
   if (applied > 0) emitDataChanged();
   return applied;
+}
+
+/** Лёгкая проверка revision; pull только если на сервере новее. */
+export async function runCloudSyncPullIfStale(supabase: SupabaseClient): Promise<boolean> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  if (!data.session) return false;
+
+  const userId = data.session.user.id;
+  const db = await getLocalDb();
+  const local = loadLocalSyncRevision(db);
+  const server = await fetchServerSyncRevision(supabase, userId);
+  if (server <= local) return false;
+
+  await runCloudSyncPull(supabase);
+  return true;
 }
 
 export async function runCloudSyncPush(
@@ -135,7 +158,10 @@ export async function runCloudSyncPush(
   if (!data.session) throw new Error("supabase_no_session");
 
   const db = await getLocalDb();
-  return pushLocalChanges(supabase, data.session.user.id, db, options);
+  const userId = data.session.user.id;
+  const pushed = await pushLocalChanges(supabase, userId, db, options);
+  await persistLocalSyncRevisionFromServer(supabase, userId, db);
+  return pushed;
 }
 
 export async function runCloudSync(

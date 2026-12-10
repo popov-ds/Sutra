@@ -29,6 +29,11 @@ export function attachCloudSyncRealtime(
       schedule,
     );
   }
+  channel.on(
+    "postgres_changes",
+    { event: "*", schema: "public", table: "user_sync_state", filter: `user_id=eq.${userId}` },
+    schedule,
+  );
 
   channel.subscribe((status) => {
     if (status === "CHANNEL_ERROR") {

@@ -9,6 +9,8 @@ import { useStrings } from '@/i18n/LanguageProvider';
 import { translateError } from '@/i18n/text';
 import { ScreenFooter, useScreenFooterScrollPad } from '@/ui/ScreenFooter';
 import { theme } from '@/ui/theme';
+import { phoneDigitsForSave } from '@/lib/phoneMask';
+import { PhoneField } from '@/ui/PhoneField';
 import { Button, Field, Notice } from '@/ui/ui';
 
 export default function NewClientScreen() {
@@ -16,7 +18,7 @@ export default function NewClientScreen() {
   const text = useStrings();
   const scrollPad = useScreenFooterScrollPad();
   const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState('+7');
   const [status, setStatus] = useState<ClientStatus>('newbie');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -27,7 +29,7 @@ export default function NewClientScreen() {
     try {
       const client = await createClient(db, {
         name,
-        phone,
+        phone: phoneDigitsForSave(phone),
         status,
       });
       router.replace({ pathname: '/client/[id]', params: { id: client.id } });
@@ -45,7 +47,7 @@ export default function NewClientScreen() {
       >
         <Stack.Screen options={{ title: text.newClient }} />
         <Field label={text.name} value={name} onChangeText={setName} placeholder="Анна" />
-        <Field label={text.phone} value={phone} onChangeText={setPhone} placeholder="+7 900 000-00-00" keyboardType="phone-pad" />
+        <PhoneField label={text.phone} value={phone} onChangeText={setPhone} />
         <View style={styles.field}>
           <Text style={styles.label}>{text.status}</Text>
           <View style={styles.tags}>

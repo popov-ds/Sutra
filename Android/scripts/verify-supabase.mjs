@@ -65,6 +65,7 @@ if (!tablesReady) {
   console.log('  supabase/steps/03_enable_rls.sql');
   console.log('  supabase/steps/04_policies.sql');
   console.log('  supabase/steps/05_realtime.sql');
+  console.log('  supabase/steps/06_sync_revision.sql');
   process.exit(1);
 }
 

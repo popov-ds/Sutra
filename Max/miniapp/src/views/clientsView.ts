@@ -143,7 +143,7 @@ async function renderNewClient(
   const body = `
     <p class="error" id="form-error" hidden></p>
     <label class="field-label">${escapeHtml(t.name)}<input id="f-name" placeholder="${escapeAttr(t.namePlaceholder)}" class="input--placeholder-muted" /></label>
-    <label class="field-label">${escapeHtml(t.phone)}<input id="f-phone" inputmode="tel" placeholder="+7 900 000-00-00" class="input--placeholder-muted" /></label>
+    <label class="field-label">${escapeHtml(t.phone)}<input id="f-phone" inputmode="tel" placeholder="+7 (999) 999-99-99" class="input--placeholder-muted" /></label>
   <div id="status-wrap">${statusChipsHtml(status, t)}</div>`;
   const dock = `<button type="button" class="primary" id="form-save">${escapeHtml(t.save)}</button>`;
   setScreenChrome(screen, "split");
